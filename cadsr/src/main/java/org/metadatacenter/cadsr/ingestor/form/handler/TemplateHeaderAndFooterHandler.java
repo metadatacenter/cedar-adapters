@@ -1,0 +1,53 @@
+package org.metadatacenter.cadsr.ingestor.form.handler;
+
+import org.metadatacenter.cadsr.form.schema.Form;
+
+import org.jspecify.annotations.Nullable;
+import java.util.*;
+
+import static org.metadatacenter.model.ModelNodeNames.*;
+
+public class TemplateHeaderAndFooterHandler implements ModelHandler {
+
+  private String header = null;
+  private String footer = null;
+
+  public TemplateHeaderAndFooterHandler handle(Form form) {
+    setTemplateHeader(form);
+    setTemplateFooter(form);
+    return this;
+  }
+
+  private void setTemplateHeader(Form form) {
+    if (form.getHeaderInstruction() != null) {
+      header = form.getHeaderInstruction().getText();
+    }
+  }
+
+  private void setTemplateFooter(Form form) {
+    if (form.getFooterInstruction() != null) {
+      footer = form.getFooterInstruction().getText();
+    }
+  }
+
+  @Nullable
+  public String getHeader() {
+    return header;
+  }
+
+  @Nullable
+  public String getFooter() {
+    return footer;
+  }
+
+  @Override
+  public void apply(Map<String, Object> fieldMap) {
+    if (getHeader() != null) {
+      ((Map<String, Object>)fieldMap.get(UI)).put(UI_HEADER, getHeader());
+    }
+    if (getFooter() != null) {
+      ((Map<String, Object>)fieldMap.get(UI)).put(UI_FOOTER, getFooter());
+    }
+  }
+
+}

@@ -1,0 +1,336 @@
+package org.metadatacenter.cadsr.ingestor.form;
+
+import org.metadatacenter.cadsr.form.schema.Form;
+import org.metadatacenter.cadsr.ingestor.direct.model.Versions;
+import org.metadatacenter.cadsr.ingestor.cde.CadsrStatus;
+import org.metadatacenter.cadsr.ingestor.form.handler.TemplateFieldsHandler;
+import org.metadatacenter.cadsr.ingestor.form.handler.TemplateHeaderAndFooterHandler;
+import org.metadatacenter.cadsr.ingestor.util.Constants;
+import org.metadatacenter.cadsr.ingestor.util.GeneralUtil;
+import org.metadatacenter.model.BiboStatus;
+import org.metadatacenter.model.ModelNodeNames;
+import org.metadatacenter.model.ModelNodeValues;
+
+import java.io.IOException;
+import java.util.*;
+
+import static org.metadatacenter.cadsr.ingestor.util.Constants.*;
+
+public class FormParser {
+
+  public static void parseForm(Form form, Map<String, Object> templateMap, String reportId,
+                               CedarServer cedarServer, String apiKey) throws IOException {
+    FormParseReporter.getInstance().addMessage(reportId,"Form publicId: " + form.getPublicID());
+    FormParseReporter.getInstance().addMessage(reportId,"Form name: " + form.getLongName());
+    FormParseReporter.getInstance().addMessage(reportId,"Form version: " + form.getVersion());
+    FormParseReporter.getInstance().addMessage(reportId,"Form status: " + form.getWorkflowStatusName());
+
+    createEmptyTemplate(templateMap);
+    setTemplateIdentifier(templateMap, form.getPublicID());
+    setTemplateName(templateMap, form.getLongName(), form.getPublicID());
+    setTemplateDescription(templateMap, form.getPreferredDefinition());
+    setTemplateHeaderAndFooter(templateMap, form, new TemplateHeaderAndFooterHandler());
+    setTemplateFields(templateMap, form, new TemplateFieldsHandler(cedarServer, apiKey, reportId));
+    setTemplateVersion(templateMap, form.getVersion());
+    setTemplateStatus(templateMap, form.getWorkflowStatusName());
+
+    FormParseReporter.getInstance().addMessage(reportId,"Form translation complete");
+  }
+
+  private static void createEmptyTemplate(final Map<String, Object> templateMap) {
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_SCHEMA, ModelNodeValues.JSON_SCHEMA_IRI);
+    templateMap.put(ModelNodeNames.JSON_LD_ID, null);
+    templateMap.put(ModelNodeNames.JSON_LD_TYPE, TEMPLATE_TYPE);
+    templateMap.put(ModelNodeNames.JSON_LD_CONTEXT, setDefaultContext());
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.OBJECT);
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_TITLE, "");
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_DESCRIPTION, "");
+    templateMap.put(ModelNodeNames.UI, setDefaultUi());
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_PROPERTIES, setDefaultProperties());
+    templateMap.put(ModelNodeNames.SCHEMA_ORG_NAME, "");
+    templateMap.put(ModelNodeNames.SCHEMA_ORG_DESCRIPTION, "");
+    templateMap.put(ModelNodeNames.PAV_CREATED_ON, null);
+    templateMap.put(ModelNodeNames.PAV_CREATED_BY, null);
+    templateMap.put(ModelNodeNames.PAV_LAST_UPDATED_ON, null);
+    templateMap.put(ModelNodeNames.OSLC_MODIFIED_BY, null);
+    templateMap.put(ModelNodeNames.SCHEMA_ORG_SCHEMA_VERSION, Constants.CEDAR_SCHEMA_VERSION);
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_ADDITIONAL_PROPERTIES, ModelNodeValues.FALSE);
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_REQUIRED, setRequired());
+    templateMap.put(ModelNodeNames.PAV_VERSION, DEFAULT_TEMPLATE_VERSION);
+    templateMap.put(ModelNodeNames.BIBO_STATUS, DEFAULT_TEMPLATE_STATUS);
+  }
+
+  private static void setTemplateIdentifier(final Map<String, Object> templateMap, String content) {
+    templateMap.put(ModelNodeNames.SCHEMA_ORG_IDENTIFIER, GeneralUtil.getOptionalValue(content));
+  }
+
+  private static void setTemplateName(final Map<String, Object> templateMap, String nameContent, String idContent) {
+    templateMap.put(ModelNodeNames.SCHEMA_ORG_NAME, asJsonSchemaName(nameContent, idContent));
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_TITLE, asJsonSchemaTitle(nameContent));
+    templateMap.put(ModelNodeNames.JSON_SCHEMA_DESCRIPTION, asJsonSchemaDescription(nameContent));
+  }
+
+  private static void setTemplateDescription(final Map<String, Object> templateMap, String content) {
+    templateMap.put(ModelNodeNames.SCHEMA_ORG_DESCRIPTION, GeneralUtil.getOptionalValue(content));
+  }
+
+  private static void setTemplateHeaderAndFooter(final Map<String, Object> templateMap, Form form, TemplateHeaderAndFooterHandler templateHeaderAndFooterHandler) {
+    templateHeaderAndFooterHandler.handle(form).apply(templateMap);
+  }
+
+  private static void setTemplateFields(Map<String, Object> templateMap, Form form, TemplateFieldsHandler templateFieldsHandler) throws IOException {
+    templateFieldsHandler.handle(form).apply(templateMap);
+  }
+
+  private static void setTemplateVersion(final Map<String, Object> templateMap, String versionContent) {
+    if (versionContent != null) {
+      templateMap.put(ModelNodeNames.PAV_VERSION, Versions.cdeFieldVersion(versionContent));
+    }
+  }
+
+  private static void setTemplateStatus(final Map<String, Object> templateMap, String statusContent) {
+    if (statusContent != null && statusContent.equals(CadsrStatus.RELEASED)) {
+      templateMap.put(ModelNodeNames.BIBO_STATUS, BiboStatus.PUBLISHED);
+    }
+  }
+
+  /**
+   * Utility methods
+   */
+
+  private static Object asJsonSchemaName(String nameContent, String idContent) {
+    String idContentValue = GeneralUtil.getOptionalValue(idContent);
+    return idContentValue.length() > 0 ? nameContent + " (" + idContentValue + ")" : nameContent;
+  }
+
+  private static Object asJsonSchemaTitle(String content) {
+    return String.format("'%s' template schema", content);
+  }
+
+  private static Object asJsonSchemaDescription(String content) {
+    return String.format("'%s' template schema auto-generated by CEDAR", content);
+  }
+
+  // Target: @context
+  private static Map<String, Object> setDefaultContext() {
+    Map<String, Object> context = new HashMap<>();
+    context.put(ModelNodeNames.XSD, ModelNodeValues.XSD_IRI);
+    context.put(ModelNodeNames.PAV, ModelNodeValues.PAV_IRI);
+    context.put(ModelNodeNames.OSLC, ModelNodeValues.OSLC_IRI);
+    context.put(ModelNodeNames.SCHEMA, ModelNodeValues.SCHEMA_IRI);
+    context.put(ModelNodeNames.BIBO, ModelNodeValues.BIBO_IRI);
+    context.put(ModelNodeNames.SCHEMA_ORG_NAME, setAtTypeString());
+    context.put(ModelNodeNames.SCHEMA_ORG_DESCRIPTION, setAtTypeString());
+    context.put(ModelNodeNames.PAV_CREATED_ON, setAtTypeDateTime());
+    context.put(ModelNodeNames.PAV_CREATED_BY, setAtTypeId());
+    context.put(ModelNodeNames.PAV_LAST_UPDATED_ON, setAtTypeDateTime());
+    context.put(ModelNodeNames.OSLC_MODIFIED_BY, setAtTypeId());
+    return context;
+  }
+
+  // Targets: pav:createdBy, oslc:modifiedBy
+  private static Map<String, Object> setAtTypeId() {
+    Map<String, Object> typeId = new HashMap<>();
+    typeId.put(ModelNodeNames.JSON_LD_TYPE, ModelNodeValues.LD_ID);
+    return typeId;
+  }
+
+  // Targets: schema:name, schema:description
+  private static Map<String, Object> setAtTypeString() {
+    Map<String, Object> typeString = new HashMap<>();
+    typeString.put(ModelNodeNames.JSON_LD_TYPE, ModelNodeValues.XSD_STRING);
+    return typeString;
+  }
+
+  // Targets: pav:createdOn, pav:lastUpdatedOn
+  private static Map<String, Object> setAtTypeDateTime() {
+    Map<String, Object> typeDateTime = new HashMap<>();
+    typeDateTime.put(ModelNodeNames.JSON_LD_TYPE, ModelNodeValues.XSD_DATETIME);
+    return typeDateTime;
+  }
+
+  // Target: _ui
+  private static Object setDefaultUi() {
+    Map<String, Object> ui = new HashMap<>();
+    ui.put(ModelNodeNames.UI_ORDER, new ArrayList());
+    ui.put(ModelNodeNames.UI_PROPERTY_LABELS, new HashMap<>());
+    ui.put(ModelNodeNames.UI_PROPERTY_DESCRIPTIONS, new HashMap<>());
+    return ui;
+  }
+
+  // Target: required
+  private static Object setRequired() {
+    return Arrays.asList(ModelNodeNames.JSON_LD_CONTEXT,
+        ModelNodeNames.JSON_LD_ID,
+        ModelNodeNames.SCHEMA_IS_BASED_ON,
+        ModelNodeNames.SCHEMA_ORG_NAME,
+        ModelNodeNames.SCHEMA_ORG_DESCRIPTION,
+        ModelNodeNames.PAV_CREATED_ON,
+        ModelNodeNames.PAV_CREATED_BY,
+        ModelNodeNames.PAV_LAST_UPDATED_ON,
+        ModelNodeNames.OSLC_MODIFIED_BY);
+  }
+
+  // Target: properties
+  private static Object setDefaultProperties() {
+    Map<String, Object> properties = new HashMap<>();
+    properties.put(ModelNodeNames.JSON_LD_CONTEXT, setDefaultPropertiesContext());
+    properties.put(ModelNodeNames.JSON_LD_ID, setUriStringOrNull()); // We allow null because @id is set by the server
+    properties.put(ModelNodeNames.JSON_LD_TYPE, setOneOfStringOrArray());
+    properties.put(ModelNodeNames.SCHEMA_IS_BASED_ON, setUriString());
+    properties.put(ModelNodeNames.SCHEMA_ORG_NAME, setStringMinLength());
+    properties.put(ModelNodeNames.SCHEMA_ORG_DESCRIPTION, setString());
+    properties.put(ModelNodeNames.PAV_DERIVED_FROM, setUriString());
+    properties.put(ModelNodeNames.PAV_CREATED_ON, setDateTimeStringOrNull());
+    properties.put(ModelNodeNames.PAV_CREATED_BY, setUriStringOrNull());
+    properties.put(ModelNodeNames.PAV_LAST_UPDATED_ON, setDateTimeStringOrNull());
+    properties.put(ModelNodeNames.OSLC_MODIFIED_BY, setUriStringOrNull());
+    return properties;
+  }
+
+  // Target: properties.@context
+  private static Object setDefaultPropertiesContext() {
+    Map<String, Object> contextProperty = new HashMap<>();
+    contextProperty.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.OBJECT);
+    contextProperty.put(ModelNodeNames.JSON_SCHEMA_PROPERTIES, setDefaultPropertiesContextProperties());
+    contextProperty.put(ModelNodeNames.JSON_SCHEMA_REQUIRED, setDefaultPropertiesContextRequired());
+    contextProperty.put(ModelNodeNames.JSON_SCHEMA_ADDITIONAL_PROPERTIES, false);
+    return contextProperty;
+  }
+
+  // Target: properties.@context.properties
+  private static Object setDefaultPropertiesContextProperties() {
+    Map<String, Object> contextProperties = new HashMap<>();
+    contextProperties.put(ModelNodeNames.RDFS, setDefaultPropertiesContextPropertiesUri(ModelNodeValues.RDFS_IRI));
+    contextProperties.put(ModelNodeNames.XSD, setDefaultPropertiesContextPropertiesUri(ModelNodeValues.XSD_IRI));
+    contextProperties.put(ModelNodeNames.PAV, setDefaultPropertiesContextPropertiesUri(ModelNodeValues.PAV_IRI));
+    contextProperties.put(ModelNodeNames.SCHEMA, setDefaultPropertiesContextPropertiesUri(ModelNodeValues.SCHEMA_IRI));
+    contextProperties.put(ModelNodeNames.OSLC, setDefaultPropertiesContextPropertiesUri(ModelNodeValues.OSLC_IRI));
+    contextProperties.put(ModelNodeNames.SKOS, setDefaultPropertiesContextPropertiesUri(ModelNodeValues.SKOS_IRI));
+    contextProperties.put(ModelNodeNames.RDFS_LABEL, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.XSD_STRING));
+    contextProperties.put(ModelNodeNames.SCHEMA_IS_BASED_ON, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.LD_ID));
+    contextProperties.put(ModelNodeNames.SCHEMA_ORG_NAME, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.XSD_STRING));
+    contextProperties.put(ModelNodeNames.SCHEMA_ORG_DESCRIPTION, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.XSD_STRING));
+    contextProperties.put(ModelNodeNames.PAV_DERIVED_FROM, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.LD_ID));
+    contextProperties.put(ModelNodeNames.PAV_CREATED_ON, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.XSD_DATETIME));
+    contextProperties.put(ModelNodeNames.PAV_CREATED_BY, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.LD_ID));
+    contextProperties.put(ModelNodeNames.PAV_LAST_UPDATED_ON, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.XSD_DATETIME));
+    contextProperties.put(ModelNodeNames.OSLC_MODIFIED_BY, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.LD_ID));
+    contextProperties.put(ModelNodeNames.SKOS_NOTATION, setDefaultPropertiesContextPropertiesAtTypeObject(ModelNodeValues.XSD_STRING));
+    return contextProperties;
+  }
+
+  // Target: properties.@context.required
+  private static List setDefaultPropertiesContextRequired() {
+    List propertyContextRequired = new ArrayList<String>();
+    propertyContextRequired.add(ModelNodeNames.XSD);
+    propertyContextRequired.add(ModelNodeNames.PAV);
+    propertyContextRequired.add(ModelNodeNames.SCHEMA);
+    propertyContextRequired.add(ModelNodeNames.OSLC);
+    propertyContextRequired.add(ModelNodeNames.SCHEMA_IS_BASED_ON);
+    propertyContextRequired.add(ModelNodeNames.SCHEMA_ORG_NAME);
+    propertyContextRequired.add(ModelNodeNames.SCHEMA_ORG_DESCRIPTION);
+    propertyContextRequired.add(ModelNodeNames.PAV_CREATED_ON);
+    propertyContextRequired.add(ModelNodeNames.PAV_CREATED_BY);
+    propertyContextRequired.add(ModelNodeNames.PAV_LAST_UPDATED_ON);
+    propertyContextRequired.add(ModelNodeNames.OSLC_MODIFIED_BY);
+    return propertyContextRequired;
+  }
+
+  // Targets:
+  // - properties.@context.properties.rdfs
+  // - properties.@context.properties.xsd
+  // - properties.@context.properties.pav
+  // - properties.@context.properties.schema
+  // - properties.@context.properties.oslc
+  // - properties.@context.properties.skos
+  private static Object setDefaultPropertiesContextPropertiesUri(String uri) {
+    Map<String, Object> content = new HashMap<>();
+    content.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.STRING);
+    content.put(ModelNodeNames.JSON_SCHEMA_FORMAT, ModelNodeValues.URI);
+    content.put(ModelNodeNames.JSON_SCHEMA_ENUM, Collections.singletonList(uri));
+    return content;
+  }
+
+  // Targets:
+  // - properties.@context.properties.rdfs:label
+  // - properties.@context.properties.schema:isBasedOn
+  // - properties.@context.properties.schema:name
+  // - properties.@context.properties.schema:description
+  // - properties.@context.properties.pav:derivedFrom
+  // - properties.@context.properties.pav:createdOn
+  // - properties.@context.properties.pav:createdBy
+  // - properties.@context.properties.pav:lastUpdatedOn
+  // - properties.@context.properties.oslc:modifiedBy
+  // - properties.@context.properties.skos:notation
+  private static Object setDefaultPropertiesContextPropertiesAtTypeObject(String type) {
+    // Target: X.properties.@type
+    Map<String, Object> contentPropertiesAtType = new HashMap<>();
+    contentPropertiesAtType.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.STRING);
+    contentPropertiesAtType.put(ModelNodeNames.JSON_SCHEMA_ENUM, Collections.singletonList(type));
+
+    // Target: X.properties
+    Map<String, Object> contentProperties = new HashMap<>();
+    contentProperties.put(ModelNodeNames.JSON_LD_TYPE, contentPropertiesAtType);
+
+    // Target: X
+    Map<String, Object> content = new HashMap<>();
+    content.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.OBJECT);
+    content.put(ModelNodeNames.JSON_SCHEMA_PROPERTIES, contentProperties);
+
+    return content;
+  }
+
+  private static Map<String, Object> setString() {
+    Map<String, Object> str = new HashMap<>();
+    str.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.STRING);
+    return str;
+  }
+
+  private static Map<String, Object> setUriString() {
+    Map<String, Object> uriString = new HashMap<>();
+    uriString.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.STRING);
+    uriString.put(ModelNodeNames.JSON_SCHEMA_FORMAT, ModelNodeValues.URI);
+    return uriString;
+  }
+
+  private static Map<String, Object> setStringMinLength() {
+    Map<String, Object> stringMinLength = new HashMap<>();
+    stringMinLength.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.STRING);
+    stringMinLength.put(ModelNodeNames.JSON_SCHEMA_MIN_LENGTH, 1);
+    return stringMinLength;
+  }
+
+  private static Map<String, Object> setUriStringOrNull() {
+    Map<String, Object> uriString = new HashMap<>();
+    uriString.put(ModelNodeNames.JSON_SCHEMA_TYPE, List.of(ModelNodeValues.STRING, ModelNodeValues.NULL));
+    uriString.put(ModelNodeNames.JSON_SCHEMA_FORMAT, ModelNodeValues.URI);
+    return uriString;
+  }
+
+  private static Map<String, Object> setOneOfStringOrArray() {
+    Map<String, Object> oneOf = new HashMap<>();
+    List<Map<String, Object>> listOfStringAndArray = new ArrayList<>();
+    listOfStringAndArray.add(setUriString());
+    listOfStringAndArray.add(setUriStringArray());
+    oneOf.put(ModelNodeNames.JSON_SCHEMA_ONE_OF, listOfStringAndArray);
+    return oneOf;
+  }
+
+  private static Map<String, Object> setUriStringArray() {
+    Map<String, Object> uriStringArray = new HashMap<>();
+    uriStringArray.put(ModelNodeNames.JSON_SCHEMA_TYPE, ModelNodeValues.ARRAY);
+    uriStringArray.put(ModelNodeNames.JSON_SCHEMA_MIN_ITEMS, 1);
+    uriStringArray.put(ModelNodeNames.JSON_SCHEMA_ITEMS, setUriString());
+    uriStringArray.put(ModelNodeNames.JSON_SCHEMA_UNIQUE_ITEMS, ModelNodeValues.TRUE);
+    return uriStringArray;
+  }
+
+  private static Map<String, Object> setDateTimeStringOrNull() { // We allow null because the value is set by the server
+    Map<String, Object> uriString = new HashMap<>();
+    uriString.put(ModelNodeNames.JSON_SCHEMA_TYPE, List.of(ModelNodeValues.STRING, ModelNodeValues.NULL));
+    uriString.put(ModelNodeNames.JSON_SCHEMA_FORMAT, ModelNodeValues.DATE_TIME);
+    return uriString;
+  }
+
+}

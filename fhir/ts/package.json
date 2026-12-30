@@ -1,0 +1,26 @@
+{
+  "name": "@org.metadatacenter/cedar-adapters-fhir",
+  "version": "1.0.0",
+  "description": "Offline HL7 FHIR R4/R5 ValueSet bidirectional exchange adapter for CEDAR value constraints",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "license": "BSD-2-Clause",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "test": "jest"
+  },
+  "dependencies": {
+    "cedar-model-typescript-library": "^1.0.42"
+  },
+  "devDependencies": {
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.10.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.2.5",
+    "typescript": "^5.7.3"
+  }
+}
