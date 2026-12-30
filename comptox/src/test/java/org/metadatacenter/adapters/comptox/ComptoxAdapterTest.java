@@ -78,6 +78,8 @@ class ComptoxAdapterTest {
     String pfoa = "{\"currentCasNumber\":\"335-67-1\",\"epaName\":\"PFOA EPA name\",\"dtxsid\":\""
         + ("identity".equals(failure) ? PFOS : "") + "\",\"synonyms\":["
         + "{\"synonymName\":\"SRS alias\",\"activeStatus\":true},"
+        + "{\"synonymName\":\"BRN 1719555\",\"activeStatus\":true},"
+        + "{\"synonymName\":\"Beilstein Handbook Reference: 4-02-00-00790\",\"activeStatus\":true},"
         + "{\"synonymName\":\"withdrawn name\",\"activeStatus\":false}]}";
     if (path.endsWith("PFAS Method 533")) {
       return "[" + pfoa
@@ -97,60 +99,75 @@ class ComptoxAdapterTest {
           + ("details".equals(failure) ? "" : ",{\"dtxsid\":\"" + PFOS + "\",\"casrn\":\"1763-23-1\",\"preferredName\":\"Perfluorooctanesulfonic acid\"}")
           + "]";
     }
-    return "[{\"dtxsid\":\"" + PFOA + "\",\"beilstein\":[\"PFOA Beilstein Only\"],\"good\":[\"PFOA\"],"
+    return "[{\"dtxsid\":\"" + PFOA + "\",\"beilstein\":[\"PFOA Beilstein Only\",\"BRN1719555\"],\"good\":[\"PFOA\"],"
         + "\"deleted\":[\"deleted name\"],\"other\":[\"untrusted name\"]}]";
   }
 
   @Test
-  void fetchesArchivesAndConvertsWithBeilsteinKeepAndDropAndCliRoundTrip() throws Exception {
+  void defaultsToDroppingBeilsteinSynonymsAndSupportsExplicitKeepOptIn() throws Exception {
     Path archivePath = dir.resolve("epa-pfas-archive.json");
     RawArchiveWriter.ArchivedPayload archived = fetcher.fetchDefaultPfas(archivePath);
     assertTrue(headerViolations.isEmpty(), headerViolations.toString());
     String raw = Files.readString(archivePath);
     assertFalse(raw.contains(KEY), "API key must never enter archive");
 
-    // Convert with Beilstein KEEP
-    NeutralVocabularyDocument keepDoc = ComptoxToNeutralConverter.convert(
+    // Default policy is DROP: drops beilstein bucket, BRN *, and Beilstein Handbook refs
+    NeutralVocabularyDocument defaultDoc = ComptoxToNeutralConverter.convert(
         archivePath, ComptoxToNeutralConverter.Options.defaults());
-    assertEquals(NeutralVocabularyFormat.FORMAT, keepDoc.format());
-    assertEquals(NeutralVocabularyFormat.RELATION_MEMBERSHIP, keepDoc.relationType());
-    assertTrue(keepDoc.hashAllNames());
-    assertEquals("epa", keepDoc.sourceSystem());
-    assertEquals("EPA-PFAS", keepDoc.acronym());
-    assertEquals(5, keepDoc.classes().size()); // 2 chemicals + 3 sets
-    assertEquals(5, keepDoc.edges().size());   // 2 + 1 + 2 membership edges
-    assertEquals(archived.sha256(), Objects.requireNonNull(keepDoc.provenance()).rawArchiveSha256());
+    assertEquals(NeutralVocabularyFormat.FORMAT, defaultDoc.format());
+    assertEquals(NeutralVocabularyFormat.RELATION_MEMBERSHIP, defaultDoc.relationType());
+    assertTrue(defaultDoc.hashAllNames());
+    assertEquals("epa", defaultDoc.sourceSystem());
+    assertEquals("EPA-PFAS", defaultDoc.acronym());
+    assertEquals(5, defaultDoc.classes().size()); // 2 chemicals + 3 sets
+    assertEquals(5, defaultDoc.edges().size());   // 2 + 1 + 2 membership edges
+    assertEquals(archived.sha256(), Objects.requireNonNull(defaultDoc.provenance()).rawArchiveSha256());
+    assertEquals("drop", Objects.requireNonNull(defaultDoc.provenance()).metadata().get("beilsteinPolicy"));
 
     // Presentation preserves two SRS list pages and null combined landing page
-    var pres = Objects.requireNonNull(keepDoc.presentation());
+    var pres = Objects.requireNonNull(defaultDoc.presentation());
     assertEquals("epa", pres.sourceSystem());
     assertEquals(ComptoxArchiveFetcher.SRS_LIST_PAGE_PREFIX + "477",
         Objects.requireNonNull(pres.resourceLinks().get(ComptoxArchiveFetcher.SRS_LIST_PAGE_PREFIX + "477")).landingPage());
     assertNull(Objects.requireNonNull(pres.resourceLinks().get(ComptoxArchiveFetcher.DEFAULT_COMBINED_IRI)).landingPage());
 
+    NeutralVocabularyConcept pfoaDrop = defaultDoc.classes().stream()
+        .filter(c -> c.iri().endsWith(PFOA)).findFirst().orElseThrow();
+    List<String> dropSynonyms = pfoaDrop.synonyms().stream().map(NeutralVocabularyConcept.LocalizedText::value).toList();
+    assertFalse(dropSynonyms.contains("PFOA Beilstein Only"));
+    assertFalse(dropSynonyms.contains("BRN 1719555"));
+    assertFalse(dropSynonyms.contains("BRN1719555"));
+    assertFalse(dropSynonyms.contains("Beilstein Handbook Reference: 4-02-00-00790"));
+    assertTrue(dropSynonyms.contains("PFOA"));
+    assertTrue(dropSynonyms.contains("335-67-1"));
+    assertTrue(dropSynonyms.contains("SRS alias"));
+    assertFalse(dropSynonyms.contains("deleted name"));
+    assertFalse(dropSynonyms.contains("untrusted name"));
+    assertFalse(dropSynonyms.contains("withdrawn name"));
+
+    // CLI convert defaults to DROP without specifying --beilstein
+    Path defaultCliOut = dir.resolve("epa-pfas-default.vocab.json");
+    ComptoxAdapterCli.main(new String[]{
+        "convert", "--input", archivePath.toString(), "--output", defaultCliOut.toString()
+    });
+    NeutralVocabularyDocument cliDefaultDoc = NeutralVocabularyReader.read(defaultCliOut);
+    assertEquals("drop", Objects.requireNonNull(cliDefaultDoc.provenance()).metadata().get("beilsteinPolicy"));
+
+    // CLI convert with explicit --beilstein keep retains Beilstein entries
+    Path keepCliOut = dir.resolve("epa-pfas-keep.vocab.json");
+    ComptoxAdapterCli.main(new String[]{
+        "convert", "--input", archivePath.toString(), "--output", keepCliOut.toString(),
+        "--beilstein", "keep", "--license", "US-Gov-Public-Domain"
+    });
+    NeutralVocabularyDocument keepDoc = NeutralVocabularyReader.read(keepCliOut);
     NeutralVocabularyConcept pfoaKeep = keepDoc.classes().stream()
         .filter(c -> c.iri().endsWith(PFOA)).findFirst().orElseThrow();
     List<String> keepSynonyms = pfoaKeep.synonyms().stream().map(NeutralVocabularyConcept.LocalizedText::value).toList();
     assertTrue(keepSynonyms.contains("PFOA Beilstein Only"));
+    assertTrue(keepSynonyms.contains("BRN 1719555"));
+    assertTrue(keepSynonyms.contains("Beilstein Handbook Reference: 4-02-00-00790"));
     assertTrue(keepSynonyms.contains("PFOA"));
-    assertTrue(keepSynonyms.contains("SRS alias"));
-    assertFalse(keepSynonyms.contains("deleted name"));
-    assertFalse(keepSynonyms.contains("untrusted name"));
-    assertFalse(keepSynonyms.contains("withdrawn name"));
-
-    // Convert via CLI with Beilstein DROP
-    Path neutralOut = dir.resolve("epa-pfas-drop.vocab.json");
-    ComptoxAdapterCli.main(new String[]{
-        "convert", "--input", archivePath.toString(), "--output", neutralOut.toString(),
-        "--beilstein", "drop", "--license", "US-Gov-Public-Domain"
-    });
-    NeutralVocabularyDocument dropDoc = NeutralVocabularyReader.read(neutralOut);
-    NeutralVocabularyConcept pfoaDrop = dropDoc.classes().stream()
-        .filter(c -> c.iri().endsWith(PFOA)).findFirst().orElseThrow();
-    List<String> dropSynonyms = pfoaDrop.synonyms().stream().map(NeutralVocabularyConcept.LocalizedText::value).toList();
-    assertFalse(dropSynonyms.contains("PFOA Beilstein Only"));
-    assertTrue(dropSynonyms.contains("PFOA"));
-    assertEquals("drop", Objects.requireNonNull(dropDoc.provenance()).metadata().get("beilsteinPolicy"));
+    assertEquals("keep", Objects.requireNonNull(keepDoc.provenance()).metadata().get("beilsteinPolicy"));
   }
 
   @Test
@@ -172,6 +189,8 @@ class ComptoxAdapterTest {
     assertThrows(IllegalArgumentException.class,
         () -> ComptoxToNeutralConverter.convert(archivePath, badLicense));
     assertTrue(ComptoxLicensePolicy.isAllowed("CC0-1.0"));
+    assertTrue(ComptoxLicensePolicy.isAllowed("OECD-Attribution"));
     assertFalse(ComptoxLicensePolicy.isAllowed("Proprietary"));
+    assertFalse(ComptoxLicensePolicy.isAllowed("CC-BY-SA-4.0"));
   }
 }

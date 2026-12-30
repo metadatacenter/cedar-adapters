@@ -26,7 +26,7 @@ NCI caDSR CDEs & Forms       ──▶  cadsr/  (cedar-adapters-cadsr)   ──�
 | --- | --- | --- |
 | [`common/`](common/) | `org.metadatacenter:cedar-adapters-common` | `CEDAR-VOCAB-JSON` v1 model, validator, deterministic writer/reader, and `RawArchiveWriter` (SHA-256 provenance). |
 | [`fhir/`](fhir/) | `org.metadatacenter:cedar-adapters-fhir` | Bidirectional FHIR R4/R5 ValueSet ↔ CEDAR Value Constraint exchange (Java), FHIR CodeSystem / `.tgz` package → `CEDAR-VOCAB-JSON` v1 converter, versioned `registry.json`, shared golden corpus under [`fhir/contracts/`](fhir/contracts/), and TypeScript exchange package under [`fhir/ts/`](fhir/ts/). |
-| [`comptox/`](comptox/) | `org.metadatacenter:cedar-adapters-comptox` | Offline EPA SRS / CompTox chemical list fetcher, raw payload archiver, public-domain license allowlist, configurable Beilstein synonym filter (`drop` / `keep`), and converter to `CEDAR-VOCAB-JSON` v1 (`membership`). |
+| [`comptox/`](comptox/) | `org.metadatacenter:cedar-adapters-comptox` | Offline EPA SRS &amp; CompTox CTX API v1.2.0 fetcher/archiver for audited EPA PFAS lists (`EPA-PFAS`, `EPAPFASCAT`, `PFASTRIV2`, `PFOAPFOSCERCLAV1`, `PFASDEV5`) and Exposure/Bioactivity vocabularies (`CPDAT-PUC`, `CPDAT-LPT`, `MMDB-MEDIA`, `CPDAT-FUNC-USE`, `TOXCAST-ASSAYS`), copyright/licensing guardrails, default-`drop` Beilstein synonym filter, and converter to `CEDAR-VOCAB-JSON` v1 (`membership` and `subsumption`). |
 | [`cadsr/`](cadsr/) | `org.metadatacenter:cedar-adapters-cadsr` | NCI caDSR CDE, Form, and Category translation and import tools. |
 
 ## Neutral Terminology Ingest Format (`CEDAR-VOCAB-JSON` v1)
@@ -83,8 +83,14 @@ npm run build
 ```bash
 ./mvnw -pl comptox exec:java \
   -Dexec.mainClass=org.metadatacenter.adapters.comptox.ComptoxAdapterCli \
-  -Dexec.args="convert --input epa-pfas-archive.json --output epa-pfas.vocab.json --beilstein drop"
+  -Dexec.args="list"
+
+./mvnw -pl comptox exec:java \
+  -Dexec.mainClass=org.metadatacenter.adapters.comptox.ComptoxAdapterCli \
+  -Dexec.args="convert --input epapfascat-archive.json --output epapfascat.vocab.json"
 ```
+
+Conversion defaults to `--beilstein drop` (pass `--beilstein keep` to opt in). See [`comptox/README.md`](comptox/README.md) for all 10 supported vocabularies and license guardrails.
 
 ### NCI caDSR Tools
 
