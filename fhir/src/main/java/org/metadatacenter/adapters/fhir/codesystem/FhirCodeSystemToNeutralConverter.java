@@ -144,9 +144,8 @@ public final class FhirCodeSystemToNeutralConverter {
     }
 
     Map<String, ConceptAccumulator> accumulators = new LinkedHashMap<>();
-    Set<String> edgeKeys = new LinkedHashSet<>();
-    List<NeutralVocabularyEdge> edges = new ArrayList<>();
-    walkConcepts(canonicalUrl, concepts, null, accumulators, edgeKeys, edges);
+    Set<NeutralVocabularyEdge> edges = new LinkedHashSet<>();
+    walkConcepts(canonicalUrl, concepts, null, accumulators, hierarchyProperties(root), edges);
     if (accumulators.isEmpty()) {
       throw new IOException("No valid concept codes for " + canonicalUrl);
     }
@@ -219,7 +218,7 @@ public final class FhirCodeSystemToNeutralConverter {
         .presentation(presentation)
         .provenance(provBuilder.build())
         .addConcepts(conceptList)
-        .addEdges(edges)
+        .addEdges(List.copyOf(edges))
         .build();
 
     NeutralVocabularyValidator.validate(doc);
@@ -246,13 +245,37 @@ public final class FhirCodeSystemToNeutralConverter {
     }
   }
 
+  private enum HierarchyProperty { PARENT, CHILD }
+
+  // Property codes are local to a CodeSystem. For example, HL7 uses "subsumedBy" for #parent.
+  private static Map<String, HierarchyProperty> hierarchyProperties(JsonNode root) throws IOException {
+    String meaning = text(root, "hierarchyMeaning");
+    if (meaning != null && !"is-a".equals(meaning)) return Map.of();
+    Map<String, HierarchyProperty> properties = new LinkedHashMap<>();
+    for (JsonNode declaration : root.path("property")) {
+      String code = text(declaration, "code");
+      if (code == null) continue;
+      HierarchyProperty relation = switch (declaration.path("uri").asText()) {
+        case "http://hl7.org/fhir/concept-properties#parent" -> HierarchyProperty.PARENT;
+        case "http://hl7.org/fhir/concept-properties#child" -> HierarchyProperty.CHILD;
+        default -> null;
+      };
+      if (relation == null) continue;
+      HierarchyProperty previous = properties.putIfAbsent(code, relation);
+      if (previous != null && previous != relation) {
+        throw new IOException("Conflicting hierarchy declarations for " + code);
+      }
+    }
+    return properties;
+  }
+
   private static void walkConcepts(
       String canonicalUrl,
       JsonNode concepts,
       @Nullable String parentIri,
       Map<String, ConceptAccumulator> accumulators,
-      Set<String> edgeKeys,
-      List<NeutralVocabularyEdge> edges) {
+      Map<String, HierarchyProperty> hierarchy,
+      Set<NeutralVocabularyEdge> edges) throws IOException {
     for (JsonNode node : concepts) {
       if (node == null || !node.isObject()) {
         continue;
@@ -300,18 +323,25 @@ public final class FhirCodeSystemToNeutralConverter {
       }
 
       if (parentIri != null && !parentIri.equals(iri)) {
-        String key = iri + "\u0000" + parentIri;
-        if (edgeKeys.add(key)) {
-          edges.add(new NeutralVocabularyEdge(
-              iri, parentIri,
-              NeutralVocabularyFormat.RELATION_SUBSUMPTION,
-              NeutralVocabularyFormat.DEFAULT_SUBSUMPTION_PREDICATE));
-        }
+        edges.add(new NeutralVocabularyEdge(iri, parentIri, NeutralVocabularyFormat.RELATION_SUBSUMPTION));
+      }
+      // Retain multiple parents and forward references. The document validator checks both
+      // endpoints after all concepts have been read. Nested and explicit edges can overlap.
+      for (JsonNode property : node.path("property")) {
+        String key = text(property, "code");
+        HierarchyProperty relation = key == null ? null : hierarchy.get(key);
+        if (relation == null) continue;
+        String target = text(property, "valueCode");
+        if (target == null) throw new IOException("Missing valueCode for hierarchy property " + key + " on " + iri);
+        String other = conceptIri(canonicalUrl, target);
+        edges.add(relation == HierarchyProperty.PARENT
+            ? new NeutralVocabularyEdge(iri, other, NeutralVocabularyFormat.RELATION_SUBSUMPTION)
+            : new NeutralVocabularyEdge(other, iri, NeutralVocabularyFormat.RELATION_SUBSUMPTION));
       }
 
       JsonNode children = node.get("concept");
       if (children != null && children.isArray() && !children.isEmpty()) {
-        walkConcepts(canonicalUrl, children, iri, accumulators, edgeKeys, edges);
+        walkConcepts(canonicalUrl, children, iri, accumulators, hierarchy, edges);
       }
     }
   }

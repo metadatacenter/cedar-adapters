@@ -7,6 +7,7 @@ import org.metadatacenter.adapters.common.NeutralVocabularyFormat;
 import org.metadatacenter.adapters.common.NeutralVocabularyReader;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,6 +20,58 @@ import static org.junit.jupiter.api.Assertions.*;
 class FhirCodeSystemToNeutralTest {
 
   @TempDir Path dir;
+
+  private static NeutralVocabularyDocument hierarchy(String meaning, String properties) throws IOException {
+    String source = """
+        {
+          "resourceType":"CodeSystem", "url":"https://example.org/cs", "content":"complete",
+          "hierarchyMeaning":"%s",
+          "property":[
+            {"code":"subsumedBy","uri":"http://hl7.org/fhir/concept-properties#parent","type":"code"},
+            {"code":"narrower","uri":"http://hl7.org/fhir/concept-properties#child","type":"code"},
+            {"code":"parent","uri":"https://example.org/unrelated","type":"code"}
+          ],
+          "concept":[
+            {"code":"one","concept":[{"code":"A/B","property":[%s]}]},
+            {"code":"two","property":[{"code":"narrower","valueCode":"A/B"}]},
+            {"code":"three"}
+          ]
+        }
+        """.formatted(meaning, properties);
+    return FhirCodeSystemToNeutralConverter.convert(source.getBytes(StandardCharsets.UTF_8),
+        FhirCodeSystemToNeutralConverter.Options.defaults()).orElseThrow().document();
+  }
+
+  @Test
+  void combinesDeclaredAndNestedParentsWithoutDuplicatingEdges() throws Exception {
+    var doc = hierarchy("is-a", """
+        {"code":"subsumedBy","valueCode":"one"},
+        {"code":"subsumedBy","valueCode":"three"},
+        {"code":"parent","valueCode":"unknown"}
+        """);
+    assertEquals(3, doc.edges().size());
+    assertTrue(doc.edges().stream().allMatch(e -> e.child().equals("https://example.org/cs#A%2FB")));
+    assertEquals(java.util.List.of("https://example.org/cs#one", "https://example.org/cs#three",
+        "https://example.org/cs#two"), doc.edges().stream().map(e -> e.parent()).sorted().toList());
+  }
+
+  @Test
+  void doesNotTreatPartOfPropertiesAsSubsumption() throws Exception {
+    var doc = hierarchy("part-of", """
+        {"code":"subsumedBy","valueCode":"three"}
+        """);
+    assertTrue(doc.edges().stream().noneMatch(e -> e.parent().endsWith("#two") || e.parent().endsWith("#three")));
+  }
+
+  @Test
+  void rejectsMalformedAndDanglingHierarchyProperties() {
+    assertThrows(IOException.class, () -> hierarchy("is-a", """
+        {"code":"subsumedBy","valueString":"one"}
+        """));
+    assertThrows(IllegalArgumentException.class, () -> hierarchy("is-a", """
+        {"code":"subsumedBy","valueCode":"missing"}
+        """));
+  }
 
   @Test
   void parsesCanonicalUrlsAndLooksUpRegistryEntries() {

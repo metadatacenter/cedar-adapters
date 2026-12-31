@@ -20,6 +20,11 @@ Offline HL7 FHIR R4/R5 adapter providing:
 | `compose.include` / `compose.exclude` | Included terms, branches, vocabularies, references, and exclusions |
 | `concept.code` / `display` / `designation` | `notations` (`skos:notation`), `prefLabel`, `labels` (`rdfs:label`), `synonyms` (`skos:altLabel`) |
 
+The CodeSystem converter combines nested concepts with explicit parent and child links for
+subsumption hierarchies. It identifies these properties by their declared FHIR URI, so local
+property names such as `subsumedBy` work. Multiple parents are preserved and duplicate links
+collapse to one edge. A link to a missing code fails validation.
+
 ## CLI Usage
 
 ### Convert a single FHIR CodeSystem JSON to `CEDAR-VOCAB-JSON` v1
