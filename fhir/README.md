@@ -72,9 +72,23 @@ new catalog. Compare complete expansions when changing releases or hierarchies.
 
 The directory importer accepts exactly one of `--catalog` and the test option
 `--fixture-resolver`. It no longer takes `--terminology-url` or `--verify-unheld-live`.
-The adapter pins the released Java registry and store libraries separately from
-the artifact model. The registry's canonical URIs and aliases must agree with the
-converter's bundled registry. Run the exchange and catalog tests before updating them.
+
+### Upgrading the catalog reader
+
+Keep the Java registry and store together at `fhir.registry.version` 3.0.15,
+independent of the artifact model. The terminology server removed the bidirectional
+FHIR API in [446971ff](https://github.com/metadatacenter/cedar-terminology-server/commit/446971ff851a505b9fc5e3cc7b443393e21bf301).
+Its generic `resolveSystemCode` covers the forward direction. FHIR canonical URIs,
+OID aliases and export version formatting belong in the adapter. Preserve the FHIR
+identities for ICD-10, ICD-10-CM, CVX and NDC when translating to catalog sources.
+
+Before changing the pin, run `./mvnw -pl fhir -am clean verify -Pnullaway` from
+the adapter root. Check canonical and alias lookups in both directions, including
+requests for unavailable releases and mappings. Replay the same packages with a
+copy of the reference file and the same local catalog. Compare the generated rules,
+diagnostics and mapping lists. An absent mapping must leave the list empty.
+Export the eligible rules with their source pins and verify the returned codes,
+canonical identifiers, versions and mapping extensions.
 
 ### Convert a single FHIR CodeSystem JSON to `CEDAR-VOCAB-JSON` v1
 

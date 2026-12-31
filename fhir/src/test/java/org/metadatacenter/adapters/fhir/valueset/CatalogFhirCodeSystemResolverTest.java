@@ -1,6 +1,7 @@
 package org.metadatacenter.adapters.fhir.valueset;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.TextNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.metadatacenter.adapters.fhir.codesystem.FhirCodeSystemRegistry;
@@ -13,6 +14,7 @@ import org.metadatacenter.terms.store.SnapshotStore;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -59,6 +61,70 @@ class CatalogFhirCodeSystemResolverTest
       store.setTag("fhir", "test", CatalogStore.TAG_LATEST, PIN);
     }
     return catalog;
+  }
+
+  @Test
+  void everyCuratedCanonicalAndAliasRoundTripsThroughTheLocalCatalog() throws Exception
+  {
+    try (var resolver = new CatalogFhirCodeSystemResolver(localCatalog())) {
+      var registry = FhirCodeSystemRegistry.defaultRegistry();
+      for (var entry : registry.entries()) {
+        var queries = new ArrayList<FhirToCedarQuery>();
+        queries.add(new FhirToCedarQuery(entry.canonicalSystem(), null, null));
+        for (String alias : entry.aliases()) {
+          queries.add(new FhirToCedarQuery(alias, null, null));
+        }
+        var response = resolver.resolveBatch(BatchRequest.ofFhirToCedar(queries));
+        assertEquals(registry.registryVersion(), response.registryVersion());
+        assertEquals(queries.size(), response.fhirToCedarOrEmpty().size());
+        for (var answer : response.fhirToCedarOrEmpty()) {
+          assertEquals("resolvedUnheld", answer.status(), answer::toString);
+          assertNull(answer.version());
+          assertNull(answer.codeMapping());
+          assertEquals(entry.canonicalSystem(), answer.canonicalSystem());
+          assertEquals(entry.sourceSystem(), answer.sourceSystem());
+          assertEquals(entry.sourceAcronym(), answer.sourceAcronym());
+          assertEquals(entry.sourceIri(), answer.sourceIri());
+        }
+
+        var reverse = new CedarToFhirQuery(entry.sourceSystem(), entry.sourceAcronym(), entry.sourceIri(), null, null);
+        var exported = resolver.resolveBatch(BatchRequest.ofCedarToFhir(List.of(reverse))).cedarToFhirOrEmpty().getFirst();
+        assertEquals("resolved", exported.status(), exported::toString);
+        assertEquals(entry.canonicalSystem(), exported.canonicalSystem());
+        assertNull(exported.version());
+      }
+    }
+  }
+
+  @Test
+  void exportHonorsTheExactReleaseAndCodeMapping() throws Exception
+  {
+    try (var resolver = new CatalogFhirCodeSystemResolver(localCatalog())) {
+      var query = new FhirToCedarQuery(SYSTEM + "|2.0.0", null, "a");
+      var answer = resolver.resolveBatch(BatchRequest.ofFhirToCedar(List.of(query))).fhirToCedarOrEmpty().getFirst();
+      assertEquals("resolved", answer.status(), answer::toString);
+      var mapping = answer.codeMapping();
+      assertNotNull(mapping);
+      assertEquals(PIN, mapping.path("release").asText());
+      var exported = resolver.resolveBatch(BatchRequest.ofCedarToFhir(List.of(
+          new CedarToFhirQuery("fhir", "test", SYSTEM, PIN, TERM, mapping),
+          new CedarToFhirQuery("fhir", "test", SYSTEM, "2".repeat(64), TERM),
+          new CedarToFhirQuery("fhir", "test", SYSTEM, PIN, TERM, TextNode.valueOf("0".repeat(64))),
+          new CedarToFhirQuery("fhir", "test", SYSTEM, PIN, TERM,
+              new ObjectMapper().createObjectNode().put("id", "0".repeat(64)))))).cedarToFhirOrEmpty();
+      var exact = exported.getFirst();
+      assertEquals("resolved", exact.status(), exact::toString);
+      assertEquals("2.0.0", exact.version());
+      assertEquals("a", exact.code());
+      assertEquals(Boolean.TRUE, exact.codeFromNotation());
+      assertEquals(mapping, exact.codeMapping());
+      assertEquals("versionNotHeld", exported.get(1).reason());
+      assertNull(exported.get(1).code());
+      assertEquals("codeMappingUnavailable", exported.get(2).reason());
+      assertNull(exported.get(2).code());
+      assertEquals("invalidCodeMapping", exported.get(3).reason());
+      assertNull(exported.get(3).code());
+    }
   }
 
   @Test
@@ -110,6 +176,8 @@ class CatalogFhirCodeSystemResolverTest
         "--work-dir", directory.resolve("output").toString() });
     var run = FhirValueSetDirectoryImporter.run(config);
     assertEquals(1, run.eligible(), run::toString);
+    assertTrue(run.entries().getFirst().report().codeMappings().isEmpty(),
+        "a whole system has no per-code mapping to report");
     assertEquals(0, run.createdCount());
     assertEquals(0, run.unsupportedCount());
     assertThrows(IllegalArgumentException.class, () -> FhirValueSetDirectoryImporter.parseArgs(new String[] {
