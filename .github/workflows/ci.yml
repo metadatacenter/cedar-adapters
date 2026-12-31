@@ -42,7 +42,7 @@ jobs:
           restore-keys: maven-${{ runner.os }}-
 
       - name: Verify all Java modules with NullAway and JaCoCo
-        run: ./mvnw --batch-mode --no-transfer-progress clean verify -Pnullaway
+        run: ./mvnw --batch-mode --no-transfer-progress --update-snapshots clean verify -Pnullaway
 
       - name: Upload test reports
         if: always()

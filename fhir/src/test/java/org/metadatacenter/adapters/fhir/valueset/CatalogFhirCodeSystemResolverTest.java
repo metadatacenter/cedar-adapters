@@ -29,14 +29,19 @@ class CatalogFhirCodeSystemResolverTest
   @TempDir Path directory;
 
   @Test
-  void exchangeAndCodeSystemConversionUseTheSameCanonicalUrisAndAliases() throws Exception
+  void exchangeKeepsTheFhirCanonicalWhenTheGenericRegistryUsesOtherIdentifiers() throws Exception
   {
-    var json = new ObjectMapper();
-    try (var adapter = getClass().getResourceAsStream(FhirCodeSystemRegistry.RESOURCE_PATH);
-         var reader = getClass().getResourceAsStream("/org/metadatacenter/terms/codesystem/registry.json")) {
-      assertNotNull(adapter);
-      assertNotNull(reader);
-      assertEquals(json.readTree(adapter), json.readTree(reader));
+    try (var resolver = new CatalogFhirCodeSystemResolver(localCatalog())) {
+      for (var pair : List.of(List.of("icd-10", "ICD10"), List.of("icd-10-cm", "ICD10CM"),
+          List.of("cvx", "CVX"), List.of("ndc", "NDC"))) {
+        String canonical = "http://hl7.org/fhir/sid/" + pair.getFirst();
+        var answer = resolver.resolveBatch(BatchRequest.ofFhirToCedar(
+            List.of(new FhirToCedarQuery(canonical, null, null)))).fhirToCedarOrEmpty().getFirst();
+        assertEquals("resolvedUnheld", answer.status());
+        assertEquals(pair.getLast(), answer.sourceAcronym());
+        assertEquals(canonical, answer.canonicalSystem());
+        assertEquals("curated", answer.tier());
+      }
     }
   }
 
@@ -94,6 +99,34 @@ class CatalogFhirCodeSystemResolverTest
         assertNull(exported.version());
       }
     }
+  }
+
+  @Test
+  void exportUsesThePublishersVersionFormat()
+  {
+    assertEquals("2.81", CatalogFhirCodeSystemResolver.publisherVersion("loinc", "281"));
+    assertEquals("2025-05-06", CatalogFhirCodeSystemResolver.publisherVersion("oboDate", "releases/2025-05-06"));
+    assertEquals("v2025", CatalogFhirCodeSystemResolver.publisherVersion("oboDate", "v2025"));
+    assertEquals("281", CatalogFhirCodeSystemResolver.publisherVersion("exact", "281"));
+    assertNull(CatalogFhirCodeSystemResolver.publisherVersion("exact", " "));
+  }
+
+  @Test
+  void exportRefusesConflictingSourcesAndMissingReleaseFiles() throws Exception
+  {
+    Path catalog = localCatalog();
+    Files.delete(directory.resolve("codes.sqlite"));
+    try (var resolver = new CatalogFhirCodeSystemResolver(catalog)) {
+      var answers = resolver.resolveBatch(BatchRequest.ofCedarToFhir(List.of(
+          new CedarToFhirQuery("fhir", "unknown", null, null, null),
+          new CedarToFhirQuery("fhir", "test", SYSTEM + "-other", PIN, TERM),
+          new CedarToFhirQuery("fhir", "test", SYSTEM, PIN, TERM)))).cedarToFhirOrEmpty();
+      assertEquals("unknownSource", answers.get(0).reason());
+      assertEquals("sourceIdentityConflict", answers.get(1).reason());
+      assertEquals("snapshotUnavailable", answers.get(2).reason());
+      answers.forEach(answer -> assertNull(answer.code()));
+    }
+    assertFalse(Files.exists(directory.resolve("codes.sqlite")));
   }
 
   @Test

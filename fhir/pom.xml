@@ -22,9 +22,6 @@
   <properties>
     <adapters.coverage.line.minimum>0.65</adapters.coverage.line.minimum>
     <adapters.coverage.branch.minimum>0.50</adapters.coverage.branch.minimum>
-    <!-- Last release with bidirectional FHIR registry methods. Upgrade independently
-         of the artifact model, checking both directions against the exchange corpus. -->
-    <fhir.registry.version>3.0.15</fhir.registry.version>
   </properties>
 
   <dependencies>
@@ -40,7 +37,6 @@
     <dependency>
       <groupId>org.metadatacenter</groupId>
       <artifactId>cedar-terminology-server-core</artifactId>
-      <version>${fhir.registry.version}</version>
       <exclusions>
         <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
       </exclusions>
@@ -48,7 +44,6 @@
     <dependency>
       <groupId>org.metadatacenter</groupId>
       <artifactId>cedar-terminology-server-store</artifactId>
-      <version>${fhir.registry.version}</version>
     </dependency>
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
