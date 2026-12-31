@@ -38,7 +38,7 @@ import static org.metadatacenter.adapters.ubkg.UbkgRendering.NODE_LABEL;
 
 public class UbkgArtifactRendererTest
 {
-  private static final String TYPE = "http://www.w3.org/2000/01/rdf-schema#type";
+  private static final String TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
   private static final String XSD = "http://www.w3.org/2001/XMLSchema#";
   private static final URI TEMPLATE_TYPE = URI.create("https://schema.metadatacenter.org/core/Template");
   private static final URI FIELD_TYPE = URI.create("https://schema.metadatacenter.org/core/TemplateField");

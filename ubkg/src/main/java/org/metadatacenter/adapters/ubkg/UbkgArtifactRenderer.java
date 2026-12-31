@@ -25,7 +25,7 @@ public class UbkgArtifactRenderer implements ArtifactRenderer<UbkgRendering.Buil
 {
   private final UbkgRendering.Builder ubkgRenderingBuilder;
 
-  private final String RDFS_TYPE = "http://www.w3.org/2000/01/rdf-schema#type";
+  private final String RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
   private final String HAS_FIELD_UBKG_PREDICATE = "has_field";
   private final String HAS_DATATYPE_UBKG_PREDICATE = "has_datatype";
   private final String HAS_VALUESET_UBKG_PREDICATE = "has_valueset";
@@ -76,7 +76,7 @@ public class UbkgArtifactRenderer implements ArtifactRenderer<UbkgRendering.Buil
     String templateDescription = templateStatus.isPublished() ? templateVersion.toString() : templateVersion + ":draft";
 
     ubkgRenderingBuilder.withNode(templateUri, templateName, templateDescription);
-    ubkgRenderingBuilder.withEdge(templateUri, RDFS_TYPE, TEMPLATE_SCHEMA_ARTIFACT_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(templateUri, RDF_TYPE, TEMPLATE_SCHEMA_ARTIFACT_TYPE_URI);
 
     for (var entry : templateSchemaArtifact.fieldSchemas().entrySet()) {
       FieldSchemaArtifact fieldSchemaArtifact = entry.getValue();
@@ -113,7 +113,7 @@ public class UbkgArtifactRenderer implements ArtifactRenderer<UbkgRendering.Buil
 
     ubkgRenderingBuilder.withNode(fieldUri, fieldKey, fieldDescription);
 
-    ubkgRenderingBuilder.withEdge(fieldUri, RDFS_TYPE, FIELD_SCHEMA_ARTIFACT_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(fieldUri, RDF_TYPE, FIELD_SCHEMA_ARTIFACT_TYPE_URI);
 
     if (fieldSchemaArtifact.fieldUi().isDuration()) {
       ubkgRenderingBuilder.withEdge(fieldUri, HAS_DATATYPE_UBKG_PREDICATE, DurationFieldInstance.TYPE);
@@ -181,21 +181,21 @@ public class UbkgArtifactRenderer implements ArtifactRenderer<UbkgRendering.Buil
     ubkgRenderingBuilder.withNode(XSD_DATE_URI, "xsd:date", "Represents a date");
     ubkgRenderingBuilder.withNode(XSD_DATETIME_URI, "xsd:dateTime", "Represents a date time");
 
-    ubkgRenderingBuilder.withEdge(XSD_ANY_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_STRING_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_BOOLEAN_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_DECIMAL_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_INTEGER_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_LONG_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_BYTE_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_SHORT_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_INT_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_FLOAT_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_DOUBLE_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(DurationFieldInstance.TYPE, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_TIME_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_DATE_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
-    ubkgRenderingBuilder.withEdge(XSD_DATETIME_URI, RDFS_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_ANY_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_STRING_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_BOOLEAN_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_DECIMAL_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_INTEGER_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_LONG_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_BYTE_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_SHORT_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_INT_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_FLOAT_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_DOUBLE_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(DurationFieldInstance.TYPE, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_TIME_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_DATE_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
+    ubkgRenderingBuilder.withEdge(XSD_DATETIME_URI, RDF_TYPE, XSD_ANY_SIMPLE_TYPE_URI);
   }
 
 }

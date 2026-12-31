@@ -15,6 +15,7 @@ The edges connect those nodes:
 
 | Predicate | Subject | Object |
 | --- | --- | --- |
+| `http://www.w3.org/1999/02/22-rdf-syntax-ns#type` | Template, field or datatype | CEDAR template type, CEDAR field type or `xsd:anySimpleType` |
 | `has_field` | Template | Field |
 | `has_datatype` | Field | XML Schema datatype of its values |
 | `has_valueset` | Controlled term field | Root term of each ontology branch it accepts |
