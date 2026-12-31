@@ -164,8 +164,8 @@ export type FetchLike = (
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 /**
- * Browser- and Node-compatible resolver talking to a CEDAR terminology server's
- * `POST /code-systems/resolve` endpoint.
+ * Client for legacy deployments that still expose `POST /code-systems/resolve`.
+ * Current CEDAR imports resolve CodeSystems in the Java adapter against the local catalog.
  */
 export class FetchFhirCodeSystemResolver implements FhirCodeSystemResolver {
   public static readonly MAX_ITEMS_PER_DIRECTION = 200;

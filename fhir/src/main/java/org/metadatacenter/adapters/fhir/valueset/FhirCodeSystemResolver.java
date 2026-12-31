@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Pluggable resolver mirroring CEDAR terminology server's {@code POST /code-systems/resolve} batch protocol.
+ * Batched bidirectional exchange of FHIR codes and CEDAR term identities.
  */
 public interface FhirCodeSystemResolver
 {

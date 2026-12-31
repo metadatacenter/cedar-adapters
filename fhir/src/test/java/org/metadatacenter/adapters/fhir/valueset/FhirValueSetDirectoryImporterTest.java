@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.metadatacenter.artifacts.model.renderer.JsonValueConstraintRenderer;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +26,63 @@ import static org.junit.jupiter.api.Assertions.*;
 class FhirValueSetDirectoryImporterTest
 {
   private static final ObjectMapper JSON = new ObjectMapper();
+
+  @Test
+  void referenceSelectionUsesInputReleaseBeforeSharedDefaultAndHonorsExplicitVersions(@TempDir Path dir)
+      throws Exception
+  {
+    Path in = Files.createDirectory(dir.resolve("sources"));
+    String canonical = "https://example.org/ValueSet/parent";
+    String child = """
+        {"resourceType":"ValueSet","status":"active","name":"Child",
+         "url":"https://example.org/ValueSet/child","version":"1.0.0",
+         "compose":{"include":[{"valueSet":["%s"]}]}}
+        """;
+    // The dependent document sorts first. The other package last wrote the bare canonical.
+    Path source = in.resolve("a-child.json");
+    Files.writeString(source, child.formatted(canonical));
+    String parent = """
+        {"resourceType":"ValueSet","status":"active","name":"Parent",
+         "url":"https://example.org/ValueSet/parent","version":"%s",
+         "compose":{"include":[{"system":"http://hl7.org/fhir/administrative-gender"}]}}
+        """;
+    Files.writeString(in.resolve("b-parent.json"), parent.formatted("2014-03-26"));
+    String local = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000001";
+    String other = "https://repo.metadatacenter.org/value-constraints/10000000-0000-4000-8000-000000000002";
+    Path refs = dir.resolve("published.json");
+    Files.writeString(refs, """
+        {"%1$s":{"id":"%2$s","version":"3.1.0"},
+         "%1$s|3.1.0":{"id":"%2$s","version":"3.1.0"},
+         "%1$s|2014-03-26":{"id":"%3$s","version":"1.0.0"}}
+        """.formatted(canonical, other, local));
+    var config = FhirValueSetDirectoryImporter.parseArgs(new String[] {
+        "--offline", "--source", in.toString(), "--work-dir", dir.resolve("plan").toString(),
+        "--fixture-resolver", FhirExchangeFixtures.load().resolverFile().toString(), "--refs-file", refs.toString() });
+
+    assertEquals(local, childTarget(config));
+    Files.writeString(source, child.formatted(canonical + "|3.1.0"));
+    assertEquals(other, childTarget(config));
+    Files.writeString(source, child.formatted(canonical + "|missing"));
+    assertEquals("unsupported", childEntry(config).action());
+    Files.writeString(source, child.formatted(canonical));
+    Files.writeString(in.resolve("c-parent.json"), parent.formatted("3.1.0"));
+    assertEquals("unsupported", childEntry(config).action());
+  }
+
+  private static FhirValueSetDirectoryImporter.PlannedEntry childEntry(FhirValueSetDirectoryImporter.Config config)
+      throws Exception
+  {
+    return FhirValueSetDirectoryImporter.run(config).entries().stream()
+        .filter(e -> "https://example.org/ValueSet/child".equals(e.canonicalUrl())).findFirst().orElseThrow();
+  }
+
+  private static String childTarget(FhirValueSetDirectoryImporter.Config config) throws Exception
+  {
+    var artifact = childEntry(config).artifact();
+    assertNotNull(artifact);
+    return new JsonValueConstraintRenderer().renderValueConstraintArtifact(artifact)
+        .at("/_valueConstraints/values/0/id").asText();
+  }
 
   @Test
   void offlinePlanDryRunApplyPublishCategoryAttachAndIdempotentRerun(@TempDir Path tempDir) throws Exception

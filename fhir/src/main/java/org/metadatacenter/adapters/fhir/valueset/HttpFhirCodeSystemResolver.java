@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * {@link FhirCodeSystemResolver} backed by a live CEDAR terminology server's
- * {@code POST /code-systems/resolve} endpoint.
+ * Client for legacy deployments that still expose {@code POST /code-systems/resolve}.
+ * The directory importer uses {@link CatalogFhirCodeSystemResolver} on current deployments.
  *
  * <p>Automatically splits large batches into chunks of at most {@value #MAX_ITEMS_PER_DIRECTION}
  * items per direction to stay within the terminology server's per-request limit.

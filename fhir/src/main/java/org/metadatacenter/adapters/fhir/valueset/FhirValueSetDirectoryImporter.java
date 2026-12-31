@@ -49,7 +49,9 @@ import java.util.zip.GZIPInputStream;
  *
  * <p>Accepts one or more {@code --source} paths (individual ValueSet JSON files, directories
  * scanned recursively for {@code resourceType == "ValueSet"} JSON documents, or HL7/FHIR NPM
- * {@code .tgz} packages), writes deterministic {@code plan.json} and {@code summary.json} into
+ * {@code .tgz} packages). CodeSystems resolve against a read-only {@code --catalog} and its
+ * snapshots in all modes, or a {@code --fixture-resolver} for exchange tests.
+ * Writes deterministic {@code plan.json} and {@code summary.json} into
  * {@code --work-dir}, and in {@code --apply} mode creates standalone CEDAR value constraints in
  * {@code --folder-id}, optionally publishes them ({@code --publish}), and optionally attaches one
  * or more CEDAR categories ({@code --category-id}). Re-runs are idempotent by matching FHIR
@@ -74,7 +76,7 @@ public final class FhirValueSetDirectoryImporter
       Path workDir,
       FhirVersion fhirVersion,
       boolean strictUnheldPins,
-      @Nullable String terminologyUrl,
+      @Nullable Path catalogPath,
       @Nullable Path fixtureResolverPath,
       @Nullable String resourceUrl,
       @Nullable String apiKey,
@@ -83,12 +85,14 @@ public final class FhirValueSetDirectoryImporter
       boolean publish,
       boolean insecureTls,
       Set<String> excludedSystems,
-      @Nullable Path refsFile,
-      boolean verifyUnheldLive)
+      @Nullable Path refsFile)
   {
     public Config
     {
       Objects.requireNonNull(mode, "mode");
+      if ((catalogPath == null) == (fixtureResolverPath == null)) {
+        throw new IllegalArgumentException("Specify exactly one of --catalog <catalog.sqlite> or --fixture-resolver <file>.");
+      }
       sources = List.copyOf(Objects.requireNonNull(sources, "sources"));
       Objects.requireNonNull(workDir, "workDir");
       Objects.requireNonNull(fhirVersion, "fhirVersion");
@@ -102,28 +106,7 @@ public final class FhirValueSetDirectoryImporter
         Path workDir,
         FhirVersion fhirVersion,
         boolean strictUnheldPins,
-        @Nullable String terminologyUrl,
-        @Nullable Path fixtureResolverPath,
-        @Nullable String resourceUrl,
-        @Nullable String apiKey,
-        @Nullable String folderId,
-        List<String> categoryIds,
-        boolean publish,
-        boolean insecureTls,
-        Set<String> excludedSystems,
-        @Nullable Path refsFile)
-    {
-      this(mode, sources, workDir, fhirVersion, strictUnheldPins, terminologyUrl, fixtureResolverPath,
-          resourceUrl, apiKey, folderId, categoryIds, publish, insecureTls, excludedSystems, refsFile, false);
-    }
-
-    public Config(
-        Mode mode,
-        List<Path> sources,
-        Path workDir,
-        FhirVersion fhirVersion,
-        boolean strictUnheldPins,
-        @Nullable String terminologyUrl,
+        @Nullable Path catalogPath,
         @Nullable Path fixtureResolverPath,
         @Nullable String resourceUrl,
         @Nullable String apiKey,
@@ -132,8 +115,8 @@ public final class FhirValueSetDirectoryImporter
         boolean publish,
         boolean insecureTls)
     {
-      this(mode, sources, workDir, fhirVersion, strictUnheldPins, terminologyUrl, fixtureResolverPath,
-          resourceUrl, apiKey, folderId, categoryIds, publish, insecureTls, Set.of(), null, false);
+      this(mode, sources, workDir, fhirVersion, strictUnheldPins, catalogPath, fixtureResolverPath,
+          resourceUrl, apiKey, folderId, categoryIds, publish, insecureTls, Set.of(), null);
     }
   }
 
@@ -190,7 +173,7 @@ public final class FhirValueSetDirectoryImporter
     Path workDir = null;
     FhirVersion fhirVersion = FhirVersion.R4;
     boolean strictUnheldPins = true;
-    String terminologyUrl = null;
+    Path catalogPath = null;
     Path fixtureResolverPath = null;
     String resourceUrl = null;
     String apiKey = System.getenv("CEDAR_API_KEY");
@@ -200,7 +183,6 @@ public final class FhirValueSetDirectoryImporter
     Path refsFile = null;
     boolean publish = false;
     boolean insecureTls = false;
-    boolean verifyUnheldLive = false;
 
     for (int i = 0; i < args.length; i++) {
       String arg = args[i];
@@ -216,7 +198,7 @@ public final class FhirValueSetDirectoryImporter
               .orElseThrow(() -> new IllegalArgumentException("Unsupported --fhir-version: " + raw));
         }
         case "--strict-unheld-pins" -> strictUnheldPins = Boolean.parseBoolean(requireArg(args, ++i, "--strict-unheld-pins"));
-        case "--terminology-url" -> terminologyUrl = requireArg(args, ++i, "--terminology-url");
+        case "--catalog" -> catalogPath = Path.of(requireArg(args, ++i, "--catalog"));
         case "--fixture-resolver" -> fixtureResolverPath = Path.of(requireArg(args, ++i, "--fixture-resolver"));
         case "--resource-url" -> resourceUrl = requireArg(args, ++i, "--resource-url");
         case "--api-key" -> apiKey = requireArg(args, ++i, "--api-key");
@@ -226,7 +208,6 @@ public final class FhirValueSetDirectoryImporter
         case "--refs-file" -> refsFile = Path.of(requireArg(args, ++i, "--refs-file"));
         case "--publish" -> publish = true;
         case "--insecure" -> insecureTls = true;
-        case "--verify-unheld-live" -> verifyUnheldLive = true;
         default -> throw new IllegalArgumentException("Unknown argument: " + arg);
       }
     }
@@ -235,9 +216,6 @@ public final class FhirValueSetDirectoryImporter
     }
     if (workDir == null) {
       throw new IllegalArgumentException("--work-dir <dir> is required.");
-    }
-    if (terminologyUrl == null && fixtureResolverPath == null) {
-      throw new IllegalArgumentException("Specify either --terminology-url <url> or --fixture-resolver <file>.");
     }
     if (mode != Mode.OFFLINE) {
       if (resourceUrl == null || resourceUrl.isBlank()) {
@@ -251,8 +229,8 @@ public final class FhirValueSetDirectoryImporter
       }
     }
     return new Config(mode, sources, workDir, fhirVersion, strictUnheldPins,
-        terminologyUrl, fixtureResolverPath, resourceUrl, apiKey, folderId, categoryIds, publish, insecureTls,
-        excludedSystems, refsFile, verifyUnheldLive);
+        catalogPath, fixtureResolverPath, resourceUrl, apiKey, folderId, categoryIds, publish, insecureTls,
+        excludedSystems, refsFile);
   }
 
   public static RunSummary run(Config config) throws IOException
@@ -260,19 +238,31 @@ public final class FhirValueSetDirectoryImporter
     Objects.requireNonNull(config, "config");
     Files.createDirectories(config.workDir());
 
-    HttpClient http = buildHttpClient(config.insecureTls());
-    FhirCodeSystemResolver resolver;
-    FhirCodeSystemResolver.ValueSetReferenceResolver baseRefResolver = FhirCodeSystemResolver.ValueSetReferenceResolver.NONE;
-    if (config.fixtureResolverPath() != null) {
-      FixtureFhirCodeSystemResolver fixture = FixtureFhirCodeSystemResolver.load(config.fixtureResolverPath());
-      resolver = fixture;
-      baseRefResolver = fixture;
-    } else {
-      resolver = new HttpFhirCodeSystemResolver(Objects.requireNonNull(config.terminologyUrl()), http, Duration.ofSeconds(30));
+    try (HttpClient http = buildHttpClient(config.insecureTls())) {
+      if (config.fixtureResolverPath() != null) {
+        var fixture = FixtureFhirCodeSystemResolver.load(config.fixtureResolverPath());
+        return run(config, http, fixture, fixture);
+      }
+      try (var resolver = new CatalogFhirCodeSystemResolver(Objects.requireNonNull(config.catalogPath()))) {
+        return run(config, http, resolver, FhirCodeSystemResolver.ValueSetReferenceResolver.NONE);
+      }
     }
+  }
 
+  private static RunSummary run(Config config, HttpClient http, FhirCodeSystemResolver resolver,
+                                FhirCodeSystemResolver.ValueSetReferenceResolver baseRefResolver) throws IOException
+  {
     // Collect ValueSets deterministically from all sources.
     List<SourceValueSet> discovered = discoverValueSets(config.sources());
+    // A shared reference file can contain several releases of one canonical URL. Its bare
+    // key is the last package imported. Prefer the input's own business version, even
+    // when a dependent ValueSet sorts before its target and needs a later import pass.
+    Map<String, Set<String>> inputVersions = new LinkedHashMap<>();
+    for (SourceValueSet source : discovered) {
+      if (source.canonicalUrl() != null && source.version() != null && !source.version().isBlank()) {
+        inputVersions.computeIfAbsent(source.canonicalUrl(), ignored -> new LinkedHashSet<>()).add(source.version());
+      }
+    }
 
     // In connected modes, inspect existing value constraints in the target folder by schema:identifier.
     Map<String, ExistingArtifact> existingByCanonical = new LinkedHashMap<>();
@@ -290,39 +280,46 @@ public final class FhirValueSetDirectoryImporter
     for (var e : existingByCanonical.entrySet()) {
       if (e.getValue().published() && e.getValue().version() != null && Version.isValidVersion(e.getValue().version())) {
         try {
-          publishedRefs.put(e.getKey(), new ValueConstraintReference(
-              URI.create(e.getValue().cedarId()), Version.fromString(e.getValue().version())));
+          var ref = new ValueConstraintReference(
+              URI.create(e.getValue().cedarId()), Version.fromString(e.getValue().version()));
+          publishedRefs.put(e.getKey(), ref);
+          // A FHIR business version need not be a CEDAR version (for example, a date).
+          // Only infer the qualified key when the two version strings actually match.
+          if (inputVersions.getOrDefault(e.getKey(), Set.of()).contains(e.getValue().version())) {
+            publishedRefs.put(e.getKey() + "|" + e.getValue().version(), ref);
+          }
         } catch (IllegalArgumentException ignored) {
           // Ignore non-value-constraint IDs
         }
       }
     }
 
-    FhirCodeSystemResolver.ValueSetReferenceResolver finalBaseRef = baseRefResolver;
     FhirCodeSystemResolver.ValueSetReferenceResolver dynamicRefResolver = new FhirCodeSystemResolver.ValueSetReferenceResolver()
     {
       @Override
       public Optional<ValueConstraintReference> resolveFhirValueSet(String canonicalUrl, @Nullable String version)
       {
-        if (version != null) {
-          ValueConstraintReference verRef = publishedRefs.get(canonicalUrl + "|" + version);
-          if (verRef != null) return Optional.of(verRef);
+        Set<String> versions = inputVersions.getOrDefault(canonicalUrl, Set.of());
+        if (version == null && versions.size() > 1) {
+          return Optional.empty();
         }
-        ValueConstraintReference baseRef = publishedRefs.get(canonicalUrl);
-        if (baseRef != null) return Optional.of(baseRef);
-        return finalBaseRef.resolveFhirValueSet(canonicalUrl, version);
+        String requested = version == null && !versions.isEmpty() ? versions.iterator().next() : version;
+        String key = requested == null ? canonicalUrl : canonicalUrl + "|" + requested;
+        ValueConstraintReference ref = publishedRefs.get(key);
+        if (ref != null) return Optional.of(ref);
+        return baseRefResolver.resolveFhirValueSet(canonicalUrl, requested);
       }
 
       @Override
       public Optional<String> resolveCedarReference(ValueConstraintReference reference)
       {
-        return finalBaseRef.resolveCedarReference(reference);
+        return baseRefResolver.resolveCedarReference(reference);
       }
     };
 
     FhirValueSetImporter importer = new FhirValueSetImporter(resolver, dynamicRefResolver);
     FhirValueSetImporter.ImportOptions importOptions = new FhirValueSetImporter.ImportOptions(
-        config.fhirVersion(), config.strictUnheldPins(), true, config.verifyUnheldLive());
+        config.fhirVersion(), config.strictUnheldPins(), true);
     JsonValueConstraintRenderer jsonRenderer = new JsonValueConstraintRenderer();
 
     // Order independent ValueSets before dependent grouping ValueSets; retry remaining unresolved
