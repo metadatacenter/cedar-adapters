@@ -13,10 +13,10 @@ import java.util.List;
  * answers can be traced.
  *
  * @param code                 the exact submitted code
- * @param iri                  the CEDAR-owned identity for a domain and code, qualified by meaning when separated
+ * @param iri                  the CEDAR-owned identity for a domain, representative meaning ID and exact code
  * @param label                the display meaning offered to respondents
  * @param meaningDescription   the value meaning description
- * @param valueMeaningId       the value meaning public ID
+ * @param valueMeaningId       the representative value meaning public ID
  * @param valueMeaningVersion  the value meaning version
  * @param concepts             the concept codes in source order; empty when the value has no concept mapping
  * @param conceptsRaw          the concept list exactly as exported, including its separators

@@ -101,8 +101,6 @@ public final class DirectImportTool {
         .build());
     options.addOption(Option.builder().longOpt("exclude-retired-codes")
         .desc("Leave permissible values with an end date out of each definition.").build());
-    options.addOption(Option.builder().longOpt("separate-code-meanings")
-        .desc("Offer distinct, identified current meanings of a repeated code as separate answers on new fields.").build());
     options.addOption(Option.builder().longOpt("boolean")
         .desc("Plan reviewed native Boolean domains offline only.").build());
     options.addOption(Option.builder().longOpt("duration")
@@ -273,7 +271,7 @@ public final class DirectImportTool {
         line.getOptionValue("code-source-acronym", ImportOptions.DEFAULT_CODE_SOURCE_ACRONYM),
         !line.hasOption("exclude-retired-codes"),
         line.hasOption("allow-widening"),
-        1000, line.hasOption("separate-code-meanings"), line.hasOption("duration-text"),
+        1000, line.hasOption("duration-text"),
         line.hasOption("duration"), line.hasOption("temporal-rules"), line.hasOption("boolean"));
   }
 

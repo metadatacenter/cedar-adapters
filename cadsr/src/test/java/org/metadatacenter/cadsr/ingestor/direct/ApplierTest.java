@@ -117,7 +117,7 @@ class ApplierTest {
     assertEquals("bibo:published", enrollment.path("bibo:status").asText());
     assertEquals(3, enrollment.at("/_valueConstraints/classes").size());
     assertEquals("Never smoker", enrollment.at("/_valueConstraints/classes/0/label").asText());
-    assertTrue(enrollment.at("/_valueConstraints/classes/0/uri").asText().endsWith("/8500001/codes/01"));
+    assertTrue(enrollment.at("/_valueConstraints/classes/0/uri").asText().endsWith("/8500001/meanings/6510001/code=01"));
     assertEquals(List.of(CATEGORY), cedar.categoriesOf(enrollment.path("@id").asText()));
     ObjectNode specimen = fieldFor(cedar, "7500003", "2.0.0");
     assertEquals(16, specimen.at("/_valueConstraints/maxLength").asInt());

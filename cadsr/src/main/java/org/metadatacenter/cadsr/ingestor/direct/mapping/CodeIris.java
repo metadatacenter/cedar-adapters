@@ -6,57 +6,40 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Mints and reads the CEDAR-owned answer identity of a caDSR permissible value. Ordinary identities use the
- * namespace, the value domain public ID and the exact code. It does not depend on the domain version, the label,
- * the description, the dates or any concept mapping, so relabeling a value or publishing a new domain version keeps
- * the answers recorded against it valid. A code with conflicting meanings requires a distinct identity per
- * value meaning and version. The submitted code alone cannot identify one of those answers.
- *
- * <p>The code is percent-encoded byte by byte, keeping only the RFC 3986 unreserved characters. Encoding is
- * reversible, so {@code 01}, {@code 1} and {@code " 1"} stay distinct and the exact code can be recovered.
+ * Identifies each choice by domain public ID, representative meaning ID and exact submitted code.
+ * The literal code= keeps a code such as "." intact under URL normalization. The value meaning
+ * version stays in the crosswalk. Encode UTF-8 bytes using only RFC 3986 unreserved characters.
  */
 public final class CodeIris {
 
   private CodeIris() {
   }
 
-  public static String iri(String namespace, String domainPublicId, String code) {
-    if (code == null || code.isEmpty()) {
-      throw new IllegalArgumentException("A permissible value code must not be empty");
-    }
-    String prefix = namespace.endsWith("/") ? namespace : namespace + "/";
-    return prefix + encode(domainPublicId) + "/codes/" + encode(code);
+  static boolean validMeaningId(@Nullable String id) {
+    return id != null && !id.isEmpty() && id.chars().allMatch(c -> c >= '0' && c <= '9');
   }
 
-  public static String meaningIri(String namespace, String domainPublicId, String id, String version, String code) {
-    if (id.isBlank() || version.isBlank() || code.isEmpty()) {
-      throw new IllegalArgumentException("A separate answer requires a value meaning ID, version and code");
+  public static String iri(String namespace, String domainPublicId, String meaningId, String code) {
+    if (!validMeaningId(meaningId) || code == null || code.isEmpty()) {
+      throw new IllegalArgumentException("A permissible value needs a numeric value meaning ID and a nonempty code");
     }
     String prefix = namespace.endsWith("/") ? namespace : namespace + "/";
-    return prefix + encode(domainPublicId) + "/meanings/" + encode(id) + "/versions/" + encode(version)
-        + "/codes/" + encode(code);
+    return prefix + encode(domainPublicId) + "/meanings/" + meaningId + "/code=" + encode(code);
   }
 
-  /** The exact submitted code in either canonical identity. Keep the entire IRI to distinguish meanings. */
+  /** Recover the exact code only from a canonical IRI belonging to this domain. */
   public static @Nullable String code(String namespace, String domainPublicId, @Nullable String iri) {
-    String prefix = (namespace.endsWith("/") ? namespace : namespace + "/") + encode(domainPublicId) + "/";
+    String prefix = (namespace.endsWith("/") ? namespace : namespace + "/") + encode(domainPublicId) + "/meanings/";
     if (iri == null || !iri.startsWith(prefix)) return null;
-    String[] parts = iri.substring(prefix.length()).split("/", -1);
+    int separator = iri.indexOf("/code=", prefix.length());
+    if (separator < 0) return null;
     try {
-      if (parts.length == 2 && parts[0].equals("codes")) {
-        String code = decode(parts[1]);
-        return iri.equals(iri(namespace, domainPublicId, code)) ? code : null;
-      }
-      if (parts.length == 6 && parts[0].equals("meanings") && parts[2].equals("versions")
-          && parts[4].equals("codes")) {
-        String code = decode(parts[5]);
-        String canonical = meaningIri(namespace, domainPublicId, decode(parts[1]), decode(parts[3]), code);
-        return iri.equals(canonical) ? code : null;
-      }
+      String code = decode(iri.substring(separator + "/code=".length()));
+      String canonical = iri(namespace, domainPublicId, iri.substring(prefix.length(), separator), code);
+      return iri.equals(canonical) ? code : null;
     } catch (IllegalArgumentException malformed) {
       return null;
     }
-    return null;
   }
 
   static String encode(String text) {

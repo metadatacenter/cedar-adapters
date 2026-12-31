@@ -101,8 +101,13 @@ public final class DomainMapper {
         : "caDSR value domain " + key.publicId() + " version " + key.version() + ".";
     List<Finding> findings = new ArrayList<>();
     String type = domain.valueDomainType();
-    if (ENUMERATED.equals(type)) {
-      return mapCoded(domain, key, name, description, findings);
+    ExternalVocabulary external = ExternalVocabulary.reviewed(key);
+    if (external != null && !external.matches(domain)) {
+      return DomainMapping.unsupported(key, name, "external-enumeration-changed",
+          "The reference rows, fallbacks or facets of " + key + " differ from the reviewed domain.", findings);
+    }
+    if (external != null || ENUMERATED.equals(type)) {
+      return mapCoded(domain, key, name, description, findings, external);
     }
     if ("Enumerated by Reference".equals(type)) {
       return DomainMapping.unsupported(key, name, "external-enumeration-unresolved",
@@ -127,7 +132,7 @@ public final class DomainMapper {
       return new DomainMapping(key, DomainMapping.Status.MAPPED, ConstraintKind.BOOLEAN, name, description,
           rules, Canonical.ruleDigest(rules), List.of(), null, null, findings, null, source);
     }
-    if (BulkScalar.matches(domain.datatype())) {
+    if (BulkScalar.matches(domain)) {
       DomainMapping refusal = BulkScalar.check(domain, key, name, findings);
       if (refusal != null) {
         return refusal;
@@ -214,7 +219,7 @@ public final class DomainMapper {
   // Coded
 
   private DomainMapping mapCoded(SourceValueDomain domain, DomainKey key, String name, String description,
-                                 List<Finding> findings) {
+                                 List<Finding> findings, @Nullable ExternalVocabulary external) {
     String subject = key.subject();
     if (domain.permissibleValues().isEmpty()) {
       return DomainMapping.unsupported(key, name, "empty-enumeration",
@@ -233,7 +238,10 @@ public final class DomainMapper {
             "Permissible value row " + (value.sourceOrder() + 1)
                 + " contains a character the source could not represent, so its exact code is unknown.", findings);
       }
-      byCode.computeIfAbsent(code, c -> new ArrayList<>()).add(value);
+      // Reference links become branches. Only the reviewed fallback answers are ordinary caDSR codes.
+      if (external == null || external.fallbacks().containsKey(code)) {
+        byCode.computeIfAbsent(code, c -> new ArrayList<>()).add(value);
+      }
     }
 
     // Inspect every collision before projecting any member. A blocked code withholds the entire domain.
@@ -251,7 +259,7 @@ public final class DomainMapper {
         CodeCollision collision = item.getValue();
         ObjectNode record = collision.evidence(domain);
         evidence.add(record);
-        if (options.separateCodeMeanings() && collision.canSeparate()) {
+        if (collision.choices().size() > 1) {
           record.put("projection", "separate-meanings");
           findings.add(Finding.warning("code-separate-meanings", subject,
               "Code " + quote(item.getKey()) + " has distinct current meanings. Keep each full answer IRI. "
@@ -286,10 +294,7 @@ public final class DomainMapper {
       }
       CodeCollision collision = collisions.get(code);
       if (collision != null) {
-        // The first pass refused the entire domain unless every blocked group can be separated.
-        List<CodedEntry> answers = collision.blocked()
-            ? collision.separateEntries(options.codeNamespace(), key.publicId())
-            : List.of(collision.entry(CodeIris.iri(options.codeNamespace(), key.publicId(), code)));
+        List<CodedEntry> answers = collision.entries(options.codeNamespace(), key.publicId());
         for (CodedEntry answer : answers) {
           entries.add(answer);
           codesByLabel.computeIfAbsent(answer.label(), l -> new ArrayList<>()).add(code);
@@ -351,7 +356,12 @@ public final class DomainMapper {
       if (first.isRetired()) {
         retired++;
       }
-      String iri = CodeIris.iri(options.codeNamespace(), key.publicId(), code);
+      if (!CodeIris.validMeaningId(first.valueMeaningId())) {
+        return DomainMapping.unsupported(key, name, "missing-meaning-identity",
+            "Code " + quote(code) + " requires a numeric value meaning ID.", findings);
+      }
+      String iri = CodeIris.iri(options.codeNamespace(), key.publicId(),
+          Objects.requireNonNull(first.valueMeaningId()), code);
       entries.add(new CodedEntry(code, iri, label, first.meaningDescription(), first.valueMeaningId(),
           first.valueMeaningVersion(), splitConcepts(first.concepts()), first.concepts(), first.conceptOrigin(),
           first.beginDate(), first.endDate(), new ArrayList<>(alternates), new ArrayList<>(legacyIds),
@@ -385,7 +395,7 @@ public final class DomainMapper {
           : Finding.warning("retired-codes-excluded", subject,
               retired + " retired codes are excluded. Existing answers that use them will no longer validate."));
     }
-    if (members == 0) {
+    if (members == 0 && external == null) {
       return DomainMapping.unsupported(key, name, "no-current-codes",
           "Every code is retired and retired codes are excluded. An empty definition would be refused.", findings);
     }
@@ -395,6 +405,12 @@ public final class DomainMapper {
     ObjectNode rules = F.objectNode();
     rules.put("datatype", ConstraintKind.CODED.fixedDatatype());
     ArrayNode values = rules.putArray("values");
+    if (external != null) {
+      external.addBranches(values);
+      source = external.evidence();
+      findings.add(Finding.info("external-vocabulary", subject, "Bound to pinned "
+          + external.vocabulary().acronym() + " branches. Source character limits apply to exported text."));
+    }
     for (CodedEntry entry : entries) {
       if (!entry.member()) {
         continue;
@@ -494,7 +510,7 @@ public final class DomainMapper {
                                    List<Finding> findings) {
     String subject = key.subject();
     String datatype = domain.datatype();
-    String numberType = numberType(datatype);
+    String numberType = BulkScalar.elapsedMinutes(domain) ? XSD_DECIMAL : numberType(datatype);
     if (numberType == null) {
       return DomainMapping.unsupported(key, name, "datatype-not-mapped",
           "Numeric datatype '" + datatype + "' has no agreed number type.", findings);
@@ -538,6 +554,19 @@ public final class DomainMapper {
       decimalPlaces = null;
     }
     if (domain.minimumLength() != null || domain.maximumLength() != null) {
+      // An advisory width still has to admit at least one numeric literal.
+      if (BulkScalar.matches(domain)) {
+        try {
+          Integer minimum = nonNegativeInteger(domain.minimumLength());
+          Integer maximum = nonNegativeInteger(domain.maximumLength());
+          if (maximum != null && (maximum == 0 || (minimum != null && minimum > maximum))) {
+            return DomainMapping.unsupported(key, name, "inconsistent-length",
+                "The supplied character limits admit no numeric value.", findings);
+          }
+        } catch (IllegalArgumentException e) {
+          return DomainMapping.unsupported(key, name, "inconsistent-length", reason(e), findings);
+        }
+      }
       findings.add(Finding.warning("length-not-enforced-for-number", subject,
           "Character lengths on a numeric domain are not enforced, as in the legacy importer."));
     }

@@ -288,7 +288,28 @@ public final class Applier {
     yaml.put("type", "value-constraint");
     yaml.put("name", mapping.name());
     yaml.put("description", mapping.description());
+    // The plan, ledger and JSON revisions retain explicit class/value operands.
+    // Project only the create request into the authoring grammar.
     yaml.setAll(mapping.mappedRules().deepCopy());
+    if ("iri".equals(yaml.path("datatype").asText())) {
+      for (JsonNode node : yaml.path("values")) {
+        if (node instanceof ObjectNode branch && "branch".equals(branch.path("type").asText())) {
+          ObjectNode vocabulary = branch.putObject("vocabulary");
+          vocabulary.set("system", branch.remove("sourceSystem"));
+          vocabulary.set("acronym", branch.remove("sourceAcronym"));
+          vocabulary.set("name", branch.remove("sourceName"));
+          vocabulary.set("version", branch.remove("version"));
+          continue;
+        }
+        if (!(node instanceof ObjectNode term) || !"class".equals(term.path("type").asText())
+            || !"value".equals(term.path("termType").asText()) || !term.hasNonNull("sourceAcronym")) {
+          throw new VerificationException("Expected an explicit permissible value in the caDSR domain.");
+        }
+        term.put("type", "term");
+        term.remove("termType");
+        term.set("source", term.remove("sourceAcronym"));
+      }
+    }
     Versioned draft = client.createValueConstraint(constraintFolderId, YamlEmitter.write(yaml));
     writes.incrementAndGet();
     String id = draft.id();

@@ -84,7 +84,7 @@ class DomainMapperTest {
     JsonNode values = rules(mapping).get("values");
     assertEquals("iri", rules(mapping).get("datatype").asText());
     assertEquals(3, values.size());
-    assertEquals("LOCAL", values.get(0).get("sourceAcronym").asText());
+    assertEquals("caDSR", values.get(0).get("sourceAcronym").asText());
     assertEquals("value", values.get(0).get("termType").asText());
     assertEquals("First", values.get(0).get("termLabel").asText());
   }
@@ -161,12 +161,14 @@ class DomainMapperTest {
   }
 
   @Test
-  void mergedRowsReportADifferentMeaningVersionOrConceptOrder() {
+  void requireMeaningIdsAndReportDifferentConceptOrders() {
     String warning = "duplicate-rows-differ";
     DomainMapping versions = map(Synthetic.enumerated("8100013", "1")
         .pv("A", "Alpha", null, "1", null, null).pv("A", "Alpha", null, "2", null, null));
-    assertEquals(List.of("A"), codes(versions));
-    assertTrue(findingCodes(versions).contains(warning), "Without a meaning ID only the version tells them apart");
+    assertEquals("ambiguous-code", versions.reasonCode());
+    assertEquals("missing-meaning-identity", source(versions).at("/codeCollisions/0/decision").asText());
+    assertEquals("missing-meaning-identity", map(Synthetic.enumerated("8100013", "1")
+        .pv("A", "Alpha", null, "1", null, null)).reasonCode());
 
     Synthetic.Domain compound = Synthetic.enumerated("8100014", "1")
         .pv("A", "Alpha", "6520001", "1", "C11,C12", null).pv("A", "Alpha", "6520001", "1", "C11,C12", null);
@@ -218,12 +220,12 @@ class DomainMapperTest {
   }
 
   @Test
-  void oneCodeWithTwoMeaningsIsRefused() {
+  void oneCodeWithTwoMeaningsIsSeparated() {
     DomainMapping mapping = map(Synthetic.enumerated("8100006", "1")
         .pv("X", "First meaning", "6600001").pv("X", "Second meaning", "6600002"));
-    assertFalse(mapping.isMapped());
-    assertEquals("ambiguous-code", mapping.reasonCode());
-    assertNull(mapping.rules());
+    assertTrue(mapping.isMapped());
+    assertEquals(List.of("X", "X"), codes(mapping));
+    assertNotEquals(mapping.entries().get(0).iri(), mapping.entries().get(1).iri());
   }
 
   @Test

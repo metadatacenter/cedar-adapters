@@ -49,8 +49,8 @@ import java.util.TreeSet;
  * Derives an {@link ImportPlan} from local caDSR records, a ledger and a read-only CEDAR inventory. Planning makes no
  * CEDAR request and writes nothing.
  *
- * <p>Domains are indexed independently of CDEs: every distinct value domain key is mapped once, and all CDEs that
- * carry it share the resulting definition. When two records assert different rules for the same key, the key is a
+ * <p>Only released CDEs referencing released domain revisions contribute definitions. Each eligible key is
+ * mapped once. When two eligible records assert different rules for the same key, the key is a
  * conflict and no record wins. A domain that cannot be published leaves every CDE that uses it unconverted, and an
  * existing field for such a CDE is retained unchanged.
  */
@@ -109,14 +109,18 @@ public final class Planner {
       }
     }
 
-    // Domain records, indexed independently of CDEs.
+    // Filter before assigning series versions. Keep all CDEs in byCde for refusals and retirement checks.
     Map<DomainKey, LinkedHashMap<String, SourceValueDomain>> domainRecords = new TreeMap<>();
     Map<DomainKey, Set<String>> domainRefs = new HashMap<>();
     Map<DomainKey, Set<String>> domainUses = new HashMap<>();
     for (Map.Entry<CdeKey, List<SourceCde>> entry : byCde.entrySet()) {
+      if (conflictingCdes.contains(entry.getKey())) {
+        continue;
+      }
       for (SourceCde cde : entry.getValue()) {
         DomainKey key = domainKey(cde);
-        if (key == null || cde.valueDomain() == null) {
+        if (key == null || cde.valueDomain() == null || !CadsrStatus.RELEASED.equals(cde.workflowStatus())
+            || !CadsrStatus.RELEASED.equals(cde.valueDomain().workflowStatus())) {
           continue;
         }
         domainRecords.computeIfAbsent(key, k -> new LinkedHashMap<>())
@@ -412,13 +416,18 @@ public final class Planner {
     if (conflicting) {
       return refuse(plan, head, "conflicting-cde-records", "Records of this CDE version differ.", findings);
     }
-    if (cde.workflowStatus() == null || !CadsrStatus.STATUS_LIST.contains(cde.workflowStatus())) {
-      return refuse(plan, head, "unsupported-workflow-status", "Workflow status " + cde.workflowStatus()
-          + " is not imported, as in the legacy importer.", findings);
+    if (!CadsrStatus.RELEASED.equals(cde.workflowStatus())) {
+      return refuse(plan, head, "unsupported-workflow-status", "CDE workflow status " + cde.workflowStatus()
+          + " is not RELEASED.", findings);
     }
-    if (plan.domainKey == null) {
+    if (plan.domainKey == null || cde.valueDomain() == null) {
       return refuse(plan, head, "domain-identity-missing", "The CDE has no value domain public ID and version.",
           findings);
+    }
+    // Another CDE may supply a released copy of this key. Check the actual referenced record too.
+    if (!CadsrStatus.RELEASED.equals(cde.valueDomain().workflowStatus())) {
+      return refuse(plan, head, "unsupported-domain-workflow-status", "Value domain " + plan.domainKey
+          + " has workflow status " + cde.valueDomain().workflowStatus() + ", expected RELEASED.", findings);
     }
     DomainPlan domain = domains.get(plan.domainKey);
     if (domain == null || !domain.usable()) {
@@ -490,8 +499,8 @@ public final class Planner {
           + "temporal rules.", findings);
     }
     boolean duration = mapping.source() != null && mapping.source().has("durationProfile");
-    if (duration || mapping.hasCodeCollisions() || ledger.hasCodeHistory(head.boundId())) {
-      // A past answer carries neither the intended code meaning nor a guarantee of the new duration format.
+    if (duration || mapping.hasExternalVocabulary() || mapping.hasCodeCollisions() || ledger.hasCodeHistory(head.boundId())) {
+      // An offline import cannot establish whether past answers belong to a new branch or changed code meaning.
       List<String> drift = exactBinding ? RuleComparator.verifyProjection(head.effectiveRules(), mapping) : List.of();
       if (!drift.isEmpty()) {
         findings.add(Finding.error("bound-rules-differ", subject, "Field " + head.id()
@@ -500,6 +509,10 @@ public final class Planner {
       if (!exactBinding || !drift.isEmpty() || !(head.published() || createdBound(head, recorded.orElse(null), domain))) {
         String why = !exactBinding ? "the field is not bound to this revision"
             : !drift.isEmpty() ? "its effective rules differ" : "the origin of the draft binding is unconfirmed";
+        if (mapping.hasExternalVocabulary()) {
+          return refuse(plan, head, "external-vocabulary-review-required", "For field " + head.id() + " and domain "
+              + domain.key + ", " + why + ". Review existing answers before adopting these branches.", findings);
+        }
         if (duration) {
           return refuse(plan, head, "duration-review-required", "For field " + head.id() + " and domain " + domain.key
               + ", " + why + ". Review existing answers before adopting this duration format.", findings);
@@ -759,11 +772,12 @@ public final class Planner {
     n.put("maximumLength", d.maximumLength());
     n.put("decimalPlace", d.decimalPlace());
     n.put("minimumValue", d.minimumValue());
+    // Never collapse duplicate CDEs that disagree about the referenced revision's release status.
+    n.put("workflowStatus", d.workflowStatus());
     // Distinguish reviewed primitives from restricted copies before duplicate rows collapse.
     if (options.nativeBoolean() && BooleanReview.matches(d.datatype())
         && !DomainMapper.ENUMERATED.equals(d.valueDomainType())) {
       n.put("booleanReviewProblem", d.booleanReviewProblem());
-      n.put("workflowStatus", d.workflowStatus());
       n.put("contextName", d.contextName());
     }
     n.put("maximumValue", d.maximumValue());

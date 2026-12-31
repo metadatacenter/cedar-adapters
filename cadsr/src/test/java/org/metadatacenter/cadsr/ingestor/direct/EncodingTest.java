@@ -28,24 +28,34 @@ class EncodingTest {
     List<String> codes = List.of("01", "1", " 1", "1 ", "a/b", "a%2Fb", "é", "Ünknown", "?", "#", "C-1.2_x~");
     Set<String> iris = new HashSet<>();
     for (String code : codes) {
-      String iri = CodeIris.iri(NS, "8500001", code);
+      String iri = CodeIris.iri(NS, "8500001", "711", code);
       assertTrue(iris.add(iri), "Collision for " + code);
       assertEquals(code, CodeIris.code(NS, "8500001", iri));
-      assertTrue(iri.startsWith(NS + "8500001/codes/"));
+      assertTrue(iri.startsWith(NS + "8500001/meanings/711/code="));
       assertTrue(iri.substring(NS.length()).chars().noneMatch(c -> c == ' ' || c == '#' || c == '?'), iri);
     }
-    assertEquals(NS + "8500001/codes/C-1.2_x~", CodeIris.iri(NS, "8500001", "C-1.2_x~"));
-    assertEquals(NS + "8500001/codes/a%2Fb", CodeIris.iri(NS, "8500001", "a/b"));
-    assertEquals(NS + "8500001/codes/%201", CodeIris.iri(NS, "8500001", " 1"));
-    assertEquals(NS + "8500001/codes/%C3%A9", CodeIris.iri(NS, "8500001", "é"));
+    assertEquals(NS + "8500001/meanings/711/code=C-1.2_x~", CodeIris.iri(NS, "8500001", "711", "C-1.2_x~"));
+    assertEquals(NS + "8500001/meanings/711/code=a%2Fb", CodeIris.iri(NS, "8500001", "711", "a/b"));
+    assertEquals(NS + "8500001/meanings/711/code=%201", CodeIris.iri(NS, "8500001", "711", " 1"));
+    assertEquals(NS + "8500001/meanings/711/code=%C3%A9", CodeIris.iri(NS, "8500001", "711", "é"));
   }
 
   @Test
   void answerIrisIgnoreTheDomainVersionAndTheNamespaceSlash() {
-    assertEquals(CodeIris.iri(NS, "8500001", "01"), CodeIris.iri(NS.substring(0, NS.length() - 1), "8500001", "01"));
-    assertNotEquals(CodeIris.iri(NS, "8500001", "01"), CodeIris.iri(NS, "8500002", "01"));
-    assertNull(CodeIris.code(NS, "8500002", CodeIris.iri(NS, "8500001", "01")));
-    assertThrows(IllegalArgumentException.class, () -> CodeIris.iri(NS, "8500001", ""));
+    assertEquals(CodeIris.iri(NS, "8500001", "711", "01"), CodeIris.iri(NS.substring(0, NS.length() - 1), "8500001", "711", "01"));
+    assertNotEquals(CodeIris.iri(NS, "8500001", "711", "01"), CodeIris.iri(NS, "8500002", "711", "01"));
+    assertNull(CodeIris.code(NS, "8500002", CodeIris.iri(NS, "8500001", "711", "01")));
+    assertThrows(IllegalArgumentException.class, () -> CodeIris.iri(NS, "8500001", "711", ""));
+  }
+
+  @Test
+  void exactCodeSurvivesUrlNormalizationAndTheIdIsRequired() {
+    for (String code : List.of(".", "..", "1", "01", " 1 ", "é/%+#?=", "/code=", "a\nb")) {
+      String iri = CodeIris.iri(NS, "8500001", "711", code);
+      assertEquals(iri, java.net.URI.create(iri).normalize().toASCIIString());
+      assertEquals(code, CodeIris.code(NS, "8500001", iri));
+    }
+    assertThrows(IllegalArgumentException.class, () -> CodeIris.iri(NS, "8500001", "not-numeric", "a"));
   }
 
   @Test
@@ -58,7 +68,7 @@ class EncodingTest {
     var values = root.putArray("values");
     for (String label : List.of("01", "yes", "null", "true", "~", "- dash", "1e3", "")) {
       values.addObject().put("type", "class").put("sourceAcronym", "LOCAL")
-          .put("termIri", CodeIris.iri(NS, "8500001", label.isEmpty() ? "x" : label))
+          .put("termIri", CodeIris.iri(NS, "8500001", "711", label.isEmpty() ? "x" : label))
           .put("termType", "value").put("termLabel", label);
     }
     root.put("minValue", 0);
@@ -108,6 +118,6 @@ class EncodingTest {
 
   private static ObjectNode entry(String code, String label) {
     return F.objectNode().put("type", "class").put("sourceAcronym", "LOCAL")
-        .put("termIri", CodeIris.iri(NS, "8500001", code)).put("termType", "value").put("termLabel", label);
+        .put("termIri", CodeIris.iri(NS, "8500001", "711", code)).put("termType", "value").put("termLabel", label);
   }
 }

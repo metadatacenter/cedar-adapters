@@ -1,8 +1,9 @@
 # Direct caDSR Import
 
 The importer publishes each supported caDSR value domain as a standalone CEDAR value
-constraint and binds each CDE field to its exact published revision. Only the CEDAR
-resource server is needed for a connected import. An offline plan reads local files.
+constraint and binds each CDE field to its exact published revision. The importer
+contacts only the resource server. That server verifies pinned branches with the
+terminology service at publication. An offline plan reads local files.
 
 The former combined CDE and classification updater has been retired. Use the
 [category updater](../README.md#update-categories) separately when refreshing the
@@ -19,17 +20,36 @@ records are lost.
 
 The value domain determines which CEDAR rules the importer can represent.
 
-- An enumerated domain becomes an explicit coded list. Each permissible value becomes one entry, labeled with its
-  value meaning and identified by an IRI that the importer mints from the domain public ID and the exact code.
+- An enumerated domain becomes an explicit coded list. Each choice has a label and an IRI built from
+  the domain public ID, a representative value meaning public ID and the exact submitted code.
+  Its YAML uses `type: term` and `source: caDSR`. Membership comes from the published
+  list even when an answer has a concept annotation. The request uses no `vocabulary`
+  binding. The plan, ledger and stored JSON keep the explicit `termType: value`.
+  Changing provenance may produce a different rule digest. Review the dry run and
+  crosswalk before applying to an existing installation.
+- A [reviewed external domain](#reviewed-external-vocabularies) binds to pinned vocabulary
+  branches. Any explicit fallback choices keep their ordinary caDSR answer IRIs.
 - A non-enumerated character domain becomes a string constraint with the source's minimum and maximum lengths.
 - A non-enumerated numeric domain becomes a number constraint with its number type, bounds, decimal places and unit.
 - A non-enumerated temporal domain becomes a temporal constraint. By default its only rule is its datatype, which is
   `xsd:date` for `DATE`, `xsd:time` for `TIME`, and `xsd:dateTime` for `DATE/TIME`, `DATETIME`, `xsd:dateTime`
   and `java.sql.Timestamp`. The field that binds to it is a temporal field.
 
-An ordinary answer IRI has the form `<namespace><domain public ID>/codes/<percent-encoded code>`. It depends on nothing else,
-so a new label, a new domain version or a corrected concept mapping leaves the identity of an answer unchanged.
-Codes are kept exactly as caDSR states them, so `01` and `1` remain different answers.
+Every listed answer uses the same IRI format.
+
+```text
+<namespace><domain public ID>/meanings/<representative meaning public ID>/code=<percent-encoded code>
+```
+
+Use the source meaning ID for a single answer. For a group, use the lowest numeric ID
+as described below. Keep domain and meaning versions in the crosswalk. A version change
+alone leaves the IRI unchanged. Changing the representative changes the IRI, so compare
+groups across imports before migrating saved answers.
+
+Encode the exact UTF-8 bytes of the code, keeping only RFC 3986 unreserved characters
+unescaped. For example, `01` differs from `1`, a space becomes `%20`, and `A/B` becomes
+`A%2FB`. The literal prefix in `code=.` protects a code of `.` from URL path normalization.
+
 Some exports include control characters in descriptions or labels. The importer escapes these
 in quoted YAML so the receiving parser can recover the original text. Review unexpected characters
 in the source before publishing. The importer does not guess replacement punctuation.
@@ -41,48 +61,51 @@ conflict and publishes nothing for that key.
 
 ### Repeated codes in one domain revision
 
-A source row can have the same submitted code as another row and point to a different
-value meaning. The importer groups by the **exact code**. A new field can offer that code
-once in two cases.
+Within each domain revision, partition rows by the exact submitted code. Repeated
+copies of the same meaning ID and version follow the duplicate-row checks. For a code
+with several identities, retain the full history and consider the current rows. An
+explicit end date marks a retired candidate. Check the dates and their order without
+consulting the workstation clock. A single current candidate supplies the choice.
 
-- **One current row** (`sole-current`). Use the current row's label. A row with an explicit
-  end date counts as retired, following the export convention used elsewhere in this importer.
-  Dates must parse and an end cannot precede its own start. The importer makes no inference
-  about a past answer from its date. It does not consult the workstation clock.
-- **One shared display** (`shared-display`). All current labels match apart from case, and
-  all current rows agree on a nonempty sequence of concepts, origins and concept order.
-  A compound mapping needs one position per component. Prefer a label identical to the code,
-  then the lexically first attested spelling. Keep the distinct source meanings separately.
-  No individual meaning identifier or definition represents the group.
+Group current candidates when their labels agree ignoring case and their complete
+ordered concept mappings agree, including each origin and position. A compound mapping
+needs one explicit position per component. If the mapping is incomplete, keep distinct
+meaning IDs separate. Apply this test to each group even if the same code has other
+distinct choices.
 
-For example, a retired meaning for `01` and one current meaning allow one new option for
-`01`. By default, two current meanings “Unable” and “With difficulty” block the **whole domain**, even
-if every other code is clear. Missing identity, inconsistent dates and missing current
-labels in a collision also block publication. Excluding retired codes cannot resolve a
-conflict between current meanings.
+Use the lowest numeric meaning ID in each group to mint the IRI. Prefer an attested
+label identical to the submitted code, then the lexically first attested spelling.
+Keep all member definitions in the crosswalk without promoting one as the definition
+of the group. Preserve the previous display order of distinct choices.
 
-For new fields, opt in with `--separate-code-meanings` to offer each conflicting current meaning as
-a separate choice. The example above then offers both “Unable” and “With difficulty”. Each row must have
-a distinct value meaning ID and version pair, a label and valid dates. A conflict with retired rows,
-an incomplete identity or a repeated identity still blocks the entire domain. The two single-choice
-cases above keep their previous identifiers and labels.
+For example, if `Y` has meanings 9 and 100 labeled “Yes” and “YES” with the same
+complete mapping, they share one choice ending in `/meanings/9/code=Y`. A third
+meaning 11 with a different mapping keeps its own `/meanings/11/code=Y`. If separate
+choices still have the same label ignoring case, the importer appends a qualifier
+such as `[caDSR VM 11 v1]`. Keep the full IRI when exporting or comparing answers.
+A submitted code alone cannot identify a choice in this example.
 
-The identity of a separate answer is
-`<namespace><domain public ID>/meanings/<meaning ID>/versions/<meaning version>/codes/<code>`.
-Each path value is percent-encoded independently. Labels that match apart from case within that code
-gain a suffix such as `[caDSR VM 311 v1]`. Keep the full IRI when exporting or comparing answers.
-The submitted code alone cannot distinguish these choices. No historical answer is assigned to one
-of them. The option changes the plan digest and must match on dry run, apply and reconciliation.
+The importer withholds the domain when a choice has no usable identity or competing
+current versions of the same ID would collide. A disputed code with invalid dates,
+missing current labels, no current candidate or multiple choices mixed with retired
+candidates also blocks publication. No rule assigns a historical answer to a new choice.
 
-The planner considers definitions independently of CDE workflow eligibility. Review newly proposed
-definitions with no eligible field and check each series against the destination. An earlier revision
-that now qualifies can change the proposed version numbers of later revisions in an empty catalog.
+The planner requires exactly `RELEASED` on both the CDE and its referenced domain version.
+Only eligible, nonconflicting CDEs contribute definitions. A draft, retired, noncompliant or
+missing workflow status excludes the record before assigning publication numbers. A different
+version of the same domain never substitutes for the one the CDE names.
 
-In `plan.json`, inspect the domain's `source.codeCollisions` for the decision and every
-candidate row. The original conflict reason remains visible alongside `projection: separate-meanings`.
-A mapped domain also carries this evidence under `codeCollisions` in
-`crosswalk.json`. Source-specific identifiers stay in those rows. The answer's
-`legacyValueIds` is empty for a repeated code with several meanings. Keep these files private.
+All CDEs remain in the plan. Inspect `unsupported-workflow-status` for excluded CDEs and
+`unsupported-domain-workflow-status` for released CDEs with ineligible domains. An existing
+field is retained, and the importer leaves published definitions and their references intact.
+Compare source public IDs and versions across imports. Omitting an earlier version can change
+the CEDAR numbers assigned to later versions in an empty destination.
+
+In `plan.json`, inspect the domain's `source.codeCollisions`. A mapped domain
+also carries this evidence under `codeCollisions` in `crosswalk.json`. Each decision
+includes all source `rows` and the resulting `choices`, each with a `representativeId`
+and its member `meaningIds`. A repeated code with several meanings has an empty
+`legacyValueIds` list on the answer. Keep these files private.
 
 **Existing fields** are retained for review (`code-meaning-review-required`) even with
 `--allow-widening`. Only an exact published binding or a verified retry of a draft this
@@ -166,10 +189,9 @@ published ID and version. An offline plan cannot supply a server ID. Verify `_ui
 in the in-memory test. Counts alone cannot distinguish this mapping from the text trial.
 Historical clocks and text remain unchanged even with `--allow-widening`.
 
-The separate minute domain `2719039v1` stays held. A numeric field with unit `min` can preserve a fractional
-count. A duration with both endpoints set to `minute` requires exact whole minutes. The source gives an
-eight-character limit and no decimal precision. Neither a numeric maximum nor a whole-minute requirement
-follows from that length. Review both before choosing a representation.
+The separate minute domain `2719039v1` is a decimal quantity with unit `min`, independent of
+`--duration`. The source gives an eight-character limit and no decimal precision. The mapping
+permits fractional minutes and derives no numeric maximum from the width.
 
 ### Experimental duration text
 
@@ -194,8 +216,7 @@ Replay checks the bound revision and the stored pattern before accepting a previ
 
 A CDE becomes a field whose `schema:identifier` is the CDE public ID and whose version is the CDE version padded to
 three parts, as in the legacy tool. The preferred question text becomes the field's preferred label, and the
-alternate question texts become alternate labels. Only CDEs with workflow status `RELEASED` are imported, again as in
-the legacy tool.
+alternate question texts become alternate labels. Both the CDE and the domain it references must be released.
 
 ### Existing Fields
 
@@ -222,7 +243,7 @@ whole-minute clock, the plan blocks rebinding if the existing field cannot prese
 ### What Is Not Converted
 
 Outside the offline Boolean trial, non-enumerated Boolean domains are held. URI domains, ambiguous temporal datatypes,
-durations outside the selected opt-in profile, intervals of time, temporal domains with
+durations outside the selected opt-in profile, intervals of time, date or clock domains with
 ranges, units or unrepresentable precision, domains with an empty or
 ambiguous enumeration, and domains whose stated bounds contradict each other are reported as unsupported. Their CDEs
 are not converted, and an existing field for such a CDE is retained unchanged. The plan lists every such CDE with a
@@ -245,7 +266,7 @@ to obtain a reproducible pair where possible. An archived file whose name ends w
 saved with a final `.zip` suffix. Record the URLs, dates and digests. Verify the archive contents
 before using them. A successful HTTP response does not establish currency or category coverage.
 
-For example, this makes a new offline plan using a dated CDE archive. Run it from the built repository.
+For example, this makes a new offline plan using a dated CDE archive. Run it from the `cedar-adapters` root after building the modules.
 
 ```bash
 (
@@ -258,7 +279,7 @@ For example, this makes a new offline plan using a dated CDE archive. Run it fro
     "$base/CDE/XML_Archive/releasedCDEsXML-OD.zip.2026-06-18" -o "$work/public-june.zip"
   unzip -tq "$work/public-june.zip"
   shasum -a 256 "$work/public-june.zip"
-  ./mvnw exec:java@cedar-cadsr-direct-import \
+  ./mvnw -pl cadsr exec:java@cedar-cadsr-direct-import \
     -Dexec.args="--offline --source $work/public-june.zip --work-dir $work/plan"
 )
 ```
@@ -271,31 +292,66 @@ same day can have missing links. An offline plan counts potentially bindable fie
 folders. It cannot validate a replacement for historical answers or authorize any writes.
 
 The importer accepts both `NonEnumerated` in older examples and `Non-enumerated` in NCI bulk XML.
-It keeps the same datatype and bounds checks for both spellings. A domain marked
-`Enumerated by Reference` needs an authoritative expansion. The planner reports
-`external-enumeration-unresolved` even if the XML includes links or fallback codes.
+It keeps the same datatype and bounds checks for both spellings.
+
+### Reviewed external vocabularies
+
+Only the following `Enumerated by Reference` revisions are mapped.
+The [mapping table](../src/main/java/org/metadatacenter/cadsr/ingestor/direct/mapping/ExternalVocabulary.java)
+records the exact BioPortal release ID and source rows for each domain.
+
+| Domain | CDEs in the July 2026 export | Permitted terms |
+|---|---|---|
+| `14905524v1` | `14905532v1`, `15997557v1` | NCIT descendants of C2991 plus three listed choices |
+| `14912947v1` | `14913015v1` | Union of NCIT descendants of C1909 and C1913 plus three listed choices |
+| `12136510v1` | `10543100v2` | NCBITAXON root NCBITaxon_1 and its descendants |
+| `12461466v1` | `12461467v1` | HGNC descendants of SHGNC_00001, excluding the grouping node |
+
+NCIT uses strict descendants. The fallback choices are Unknown, Not Reported and
+Not Otherwise Specified. Reference URLs identify branches and never become answers.
+The plan records the links and original text width under `source`. The crosswalk keeps
+them in `externalVocabulary`, alongside `entries` for the explicit choices only.
+A CEDAR selection stores the term IRI and label. Converting it to a particular export
+code or name is separate. The character limit applies to that output.
+
+An unreviewed revision yields `external-enumeration-unresolved`. A changed link,
+missing or additional choice, retired row, changed meaning identity or unexpected
+scalar restriction yields `external-enumeration-changed`. Review the entire domain
+before adjusting the table. Existing fields require the exact binding and matching
+projected branches and listed choices. Otherwise review `external-vocabulary-review-required`.
+
+Before applying, check each distinct `sourceAcronym` and `version.id` in the plan's
+branch operands against the destination terminology service. An authenticated
+`GET /bioportal/ontologies/{acronym}/versions?version_id={id}` must return a matching
+`versionId`. A snapshot on disk can be excluded from the deployed routing policy.
+An empty catalogue leaves publication unverified. No dependent field is created.
+If a draft exists, keep its ledger and repeat planning after the release becomes
+available. Never substitute a different release or silently remove the pin.
 
 ### Scalar datatypes in bulk XML
 
-The planner recognizes two additional exact datatype names on non-enumerated domains.
+The planner recognizes these exact combinations on non-enumerated domains.
 
 - `SAS Char` maps to `xsd:string` with the stated minimum and maximum lengths. It can hold multiple
   characters. A unit, numeric bounds or decimal precision blocks this mapping.
-- `Floating-point` maps to `xsd:float` with the stated bounds, decimal places and unit. A number
-  already contains at least one character. An explicit maximum length or a minimum beyond zero or
-  one blocks the mapping with `numeric-length-unsupported`. CEDAR numeric rules cannot enforce a
-  character count.
+- `Floating-point` maps to `xsd:float` with the stated bounds, decimal places and unit.
+- `TIME` with unit `min` and no display format maps to `xsd:decimal` with unit `min`.
+  A clock mask combined with the unit still blocks the mapping.
+
+Both numeric cases keep valid character limits in the source record and report
+`length-not-enforced-for-number`. The stored numeric rule does not enforce a character
+count. Negative, malformed, inverted or zero-maximum lengths still block conversion.
 
 The domain's `source` entry in the plan keeps the original scalar properties separate from the
 published rules. A display mask such as `9999.99` triggers a warning and supplies no numeric bounds.
-A non-enumerated domain of either type that also lists permissible values requires review.
+A non-enumerated domain of any of these types that also lists permissible values requires review.
 An ordinary enumerated domain still produces a coded list.
 
 ## Before You Start
 
 Prepare the import with these prerequisites.
 
-- A build of this repository with Java 17 and Maven.
+- A build of this repository with Java 21 and Maven.
 - A CEDAR API key of the caDSR administrator user, held in an environment variable. The default variable is
   `CEDAR_CADSR_ADMIN_USER_API_KEY`. The key never appears on the command line or in any output file.
 - Two CEDAR folders that the administrator user can write to. One folder holds the value constraints and the other
@@ -317,7 +373,7 @@ executes exactly that plan.
 
 A dry run reads the export and the current CEDAR state and writes the plan. It makes only read requests.
 
-    mvn exec:java@cedar-cadsr-direct-import -Dexec.args="--source /data/xml_cde.zip --work-dir /secure/cadsr-work --server staging --constraint-folder <constraint-folder-id> --field-folder <field-folder-id>"
+    ./mvnw -pl cadsr exec:java@cedar-cadsr-direct-import -Dexec.args="--source /data/xml_cde.zip --work-dir /secure/cadsr-work --server staging --constraint-folder <constraint-folder-id> --field-folder <field-folder-id>"
 
 The dry run prints the plan digest. Look in the work directory for both reports.
 
@@ -363,7 +419,7 @@ appears in the export. The importer never retires them itself.
 An apply run repeats the dry run and refuses to write unless the new plan has the reviewed digest. Pass the digest
 from the reviewed dry run.
 
-    mvn exec:java@cedar-cadsr-direct-import -Dexec.args="--mode apply --plan-digest sha256:<digest> --source /data/xml_cde.zip --work-dir /secure/cadsr-work --server staging --constraint-folder <constraint-folder-id> --field-folder <field-folder-id>"
+    ./mvnw -pl cadsr exec:java@cedar-cadsr-direct-import -Dexec.args="--mode apply --plan-digest sha256:<digest> --source /data/xml_cde.zip --work-dir /secure/cadsr-work --server staging --constraint-folder <constraint-folder-id> --field-folder <field-folder-id>"
 
 The digest covers source files, mapping options, ledger state, inventory, resource server and both folder IDs.
 Changing any of those inputs invalidates the reviewed plan. The importer then
@@ -384,7 +440,7 @@ unsupported CDEs unconverted.
 
 Recompute the report without writing to CEDAR.
 
-    mvn exec:java@cedar-cadsr-direct-import -Dexec.args="--mode reconcile --source /data/xml_cde.zip --work-dir /secure/cadsr-work --server staging --constraint-folder <constraint-folder-id> --field-folder <field-folder-id>"
+    ./mvnw -pl cadsr exec:java@cedar-cadsr-direct-import -Dexec.args="--mode reconcile --source /data/xml_cde.zip --work-dir /secure/cadsr-work --server staging --constraint-folder <constraint-folder-id> --field-folder <field-folder-id>"
 
 Review the unconverted CDEs and compare each rebound field with its predecessor. Check any change in
 permissible answers against the original records before migration.
@@ -466,8 +522,7 @@ Changing any of the following options changes the plan digest.
 | Option | Meaning |
 |---|---|
 | `--code-namespace <iri>` | The namespace of answer IRIs. Default `https://repo.metadatacenter.org/cadsr/value-domains/`. Choose it once, because changing it later changes every answer identity. |
-| `--code-source-acronym <acronym>` | The source acronym of coded entries. Default `LOCAL`. |
-| `--separate-code-meanings` | Offer conflicting current meanings as separate, version-qualified answers when each is fully identified. Off by default. |
+| `--code-source-acronym <acronym>` | Provenance of the listed codes. Defaults to `caDSR`. Changing it changes rule digests, while each code keeps its IRI. |
 | `--duration` | Map reviewed elapsed-time domain `2848092v1` to native `xsd:duration`. Off by default; excludes `--duration-text`. |
 | `--duration-text` | Try [quantity-and-unit text](#experimental-duration-text) for new fields of domain `2848092v1`. Off by default. |
 | `--exclude-retired-codes` | Leaves permissible values with an end date out of each definition. By default they stay, so that recorded answers remain valid. |
@@ -476,7 +531,7 @@ Changing any of the following options changes the plan digest.
 ## Limitations
 
 - The connected test in `cedar-test-artifacts/contracts/value-constraints/coverage/connected` accepts
-  `--cadsr /path/to/cedar-cadsr-tools`. It uses two temporary CEDAR services with disposable stores, synthetic
+  `--cadsr /path/to/cedar-adapters/cadsr`. It uses two temporary CEDAR services with disposable stores, synthetic
   fields and a local terminology stub. Verify the full export on staging and repeat it before reingestion.
 - A successor field carries the next patch version, so its version no longer equals the padded CDE version. Later
   runs find it by following the successor link from the original field or through the ledger.
@@ -489,7 +544,7 @@ Changing any of the following options changes the plan digest.
 
 ## Local verification
 
-Use Java 17 with the matching CEDAR dependencies installed. These checks cover the direct
+Use Java 21 with the matching CEDAR dependencies installed. These checks cover the direct
 importer, including the planner, XML reader, publication client and recovery ledger.
 
 ```sh

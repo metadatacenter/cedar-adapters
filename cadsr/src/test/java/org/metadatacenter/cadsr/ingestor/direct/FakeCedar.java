@@ -210,6 +210,25 @@ final class FakeCedar implements CedarClient {
       throw refuse("POST", 400, "datatype is required");
     }
     String datatype = rules.get("datatype").asText();
+    if ("iri".equals(datatype)) {
+      for (JsonNode item : rules.path("values")) {
+        if (item instanceof ObjectNode branch && "branch".equals(branch.path("type").asText())) {
+          JsonNode vocabulary = branch.required("vocabulary");
+          branch.remove("vocabulary");
+          branch.set("sourceSystem", vocabulary.required("system"));
+          branch.set("sourceAcronym", vocabulary.required("acronym"));
+          branch.set("sourceName", vocabulary.required("name"));
+          branch.set("version", vocabulary.required("version"));
+          continue;
+        }
+        if (!(item instanceof ObjectNode term) || !"term".equals(term.path("type").asText())
+            || term.has("termType") || term.has("sourceAcronym") || !term.hasNonNull("source")) {
+          throw refuse("POST", 400, "Expected a listed YAML term");
+        }
+        term.put("type", "class").put("termType", "value");
+        term.set("sourceAcronym", term.remove("source"));
+      }
+    }
     if (!DATATYPES.contains(datatype)) {
       // Datatypes are case-sensitive; xsd:Date or xsd:datetime is not a supported spelling.
       throw refuse("POST", 400, "unsupported datatype " + datatype);
@@ -432,8 +451,19 @@ final class FakeCedar implements CedarClient {
       case "iri" -> {
         ArrayNode classes = local.putArray("classes");
         for (JsonNode value : rules.path("values")) {
+          if ("branch".equals(value.path("type").asText())) {
+            ObjectNode branch = local.withArray("branches").addObject();
+            copy(value, "termBaseIri", branch, "uri");
+            copy(value, "termBaseLabel", branch, "name");
+            copy(value, "sourceName", branch, "source");
+            copy(value, "sourceAcronym", branch, "acronym");
+            copy(value, "termMaxDepth", branch, "maxDepth");
+            for (String key : List.of("operator", "version", "sourceSystem")) copy(value, key, branch, key);
+            continue;
+          }
           classes.addObject().put("uri", value.path("termIri").asText()).put("label", value.path("termLabel").asText())
-              .put("type", "OntologyClass").put("source", value.path("sourceAcronym").asText());
+              .put("type", "value".equals(value.path("termType").asText()) ? "Value" : "OntologyClass")
+              .put("source", value.path("sourceAcronym").asText());
         }
       }
       case "xsd:string" -> {

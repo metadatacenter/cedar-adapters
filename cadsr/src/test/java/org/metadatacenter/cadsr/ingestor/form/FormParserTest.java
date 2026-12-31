@@ -28,7 +28,7 @@ class FormParserTest {
   private static final ObjectMapper JSON = new ObjectMapper();
   private static final String INITIALS = "https://repo.metadatacenter.orgx/template-fields/11111111-1111-2222-3333-444455556666";
   private static final String GENDER = "https://repo.metadatacenter.orgx/template-fields/22222222-1111-2222-3333-444455556666";
-  private static final String GENDER_VALUES = ImportOptions.DEFAULT_CODE_NAMESPACE + "2015156/codes/";
+  private static final String GENDER_VALUES = ImportOptions.DEFAULT_CODE_NAMESPACE + "2015156/meanings/711/code=";
 
   private Form form;
   private String genderRules = """
@@ -102,7 +102,7 @@ class FormParserTest {
     String original = genderRules;
     for (String rules : List.of("""
         "_valueConstraints": {"valueSets": [{"uri":"https://example.org/external"}]}""",
-        original.replace("2015156/codes/", "999/codes/"), original.replace("FEMALE", "MALE"),
+        original.replace("2015156/meanings/711/code=", "999/meanings/711/code="), original.replace("FEMALE", "MALE"),
         original.replace("FEMALE", "female"), original.replace("NOT%20REPORTED", "NOT REPORTED"),
         original.replace("\"classes\"", "\"branches\":[{}], \"classes\""))) {
       genderRules = rules;

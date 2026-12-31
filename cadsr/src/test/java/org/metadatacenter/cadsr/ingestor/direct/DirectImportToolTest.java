@@ -80,24 +80,19 @@ class DirectImportToolTest {
   }
 
   @Test
-  void changingTheMeaningPolicyRequiresAFreshReview(@TempDir Path dir) throws Exception {
+  void distinctMeaningsAreTheOnlyPolicy(@TempDir Path dir) throws Exception {
     var domain = Synthetic.enumerated("8610012", "1").pv("01", "Unable", "311").pv("01", "Difficult", "312");
     Path source = dir.resolve("export.xml");
     Files.writeString(source, Synthetic.export(Synthetic.cde("7110011", "1").domain(domain).xml()));
     Path work = dir.resolve("work");
     FakeCedar cedar = ApplierTest.cedar();
     assertEquals(DirectImportTool.OK, run(cedar, live(source, work, "dry-run")));
-    var strict = read(work.resolve("plan.json"));
-    assertEquals("UNCONVERTED", strict.at("/fields/0/action").asText());
-    String option = "--separate-code-meanings";
-    assertEquals(DirectImportTool.REFUSED, run(cedar, live(source, work, "apply", option,
-        "--plan-digest", strict.path("digest").asText())));
-    assertEquals(0, cedar.writes());
-    assertEquals(DirectImportTool.OK, run(cedar, live(source, work, "dry-run", option)));
     var reviewed = read(work.resolve("plan.json"));
-    assertTrue(reviewed.at("/options/separateCodeMeanings").asBoolean());
+    assertFalse(reviewed.required("options").has("separateCodeMeanings"));
     assertEquals("CREATE_BOUND", reviewed.at("/fields/0/action").asText());
-    assertEquals(DirectImportTool.OK, run(cedar, live(source, work, "apply", option,
+    assertEquals(DirectImportTool.USAGE, run(cedar, live(source, work, "dry-run", "--separate-code-meanings")));
+    assertEquals(0, cedar.writes());
+    assertEquals(DirectImportTool.OK, run(cedar, live(source, work, "apply",
         "--plan-digest", reviewed.path("digest").asText())));
     assertEquals(1, cedar.fieldCount());
   }
@@ -189,10 +184,8 @@ class DirectImportToolTest {
         "--source", source.toString(), "--work-dir", dir.toString()));
     for (String flag : List.of("--temporal-rules", "--boolean")) {
       assertEquals(DirectImportTool.USAGE, run(live(source, dir, "dry-run", flag)));
-      assertEquals(DirectImportTool.OK, run("--offline", "--source", source.toString(), "--work-dir", dir.toString(),
-          "--separate-code-meanings", flag));
+      assertEquals(DirectImportTool.OK, run("--offline", "--source", source.toString(), "--work-dir", dir.toString(), flag));
       var options = read(dir.resolve("plan.json")).required("options");
-      assertTrue(options.required("separateCodeMeanings").asBoolean());
       assertTrue(options.required(flag.equals("--boolean") ? "nativeBoolean" : "temporalRules").asBoolean());
       assertFalse(options.has("durationText"));
     }

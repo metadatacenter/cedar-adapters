@@ -79,7 +79,7 @@ public final class Canonical {
 
   /**
    * The digest of the rule portion of a definition or a stored {@code _valueConstraints} body of a value constraint.
-   * Only the rule keys and the coded-entry keys participate, so metadata and keys a server adds do not change it.
+   * Branch roots, operators, depths and pinned releases all determine membership. Ignore presentation links.
    * Coded entries are compared as a set: their order is presentation, not membership.
    */
   public static String ruleDigest(@Nullable JsonNode rules) {
@@ -101,6 +101,12 @@ public final class Canonical {
       if (name.equals("values")) {
         List<String> entries = new ArrayList<>();
         for (JsonNode entry : rules.get("values")) {
+          if ("branch".equals(entry.path("type").asText())) {
+            ObjectNode branch = entry.deepCopy();
+            branch.remove("links");
+            entries.add(text(branch));
+            continue;
+          }
           ObjectNode projected = F.objectNode();
           entry.fieldNames().forEachRemaining(key -> {
             if (CODED_ENTRY_KEYS.contains(key) && !entry.get(key).isNull()) {

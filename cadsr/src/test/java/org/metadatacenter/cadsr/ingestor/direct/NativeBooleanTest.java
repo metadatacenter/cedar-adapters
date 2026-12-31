@@ -19,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NativeBooleanTest {
   private static final ImportOptions NATIVE = ImportOptions.defaults().withNativeBoolean(true)
-      .withDuration(true).withTemporalRules(true).withSeparateCodeMeanings(true);
+      .withDuration(true).withTemporalRules(true);
 
   private static String example(String id) throws IOException {
     return Files.readString(Path.of("src/test/resources/cde-sample-" + id + ".xml"));

@@ -309,13 +309,16 @@ public final class ImportPlan {
     ObjectNode byDomain = root.putObject("domains");
     for (DomainPlan plan : domains) {
       DomainMapping mapping = plan.mapping;
-      if (!plan.usable() || mapping.entries().isEmpty()) {
+      if (!plan.usable() || (mapping.entries().isEmpty() && !mapping.hasExternalVocabulary())) {
         continue;
       }
       ObjectNode domain = byDomain.putObject(plan.key.asString());
       domain.put("targetId", plan.targetId);
       domain.put("targetVersion", plan.targetVersion);
       ObjectNode source = mapping.source();
+      if (mapping.hasExternalVocabulary() && source != null) {
+        domain.set("externalVocabulary", source.deepCopy());
+      }
       if (mapping.hasCodeCollisions() && source != null) {
         domain.set("codeCollisions", source.required("codeCollisions").deepCopy());
       }

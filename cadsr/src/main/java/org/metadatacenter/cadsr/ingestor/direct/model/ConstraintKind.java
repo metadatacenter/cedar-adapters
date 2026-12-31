@@ -8,7 +8,7 @@ import java.util.Set;
  * The value-constraint families this importer can publish, with the CEDAR field type that binds to each.
  */
 public enum ConstraintKind {
-  /** An explicit list of caDSR permissible values, published with datatype {@code iri}. */
+  /** caDSR permissible values and reviewed vocabulary branches, published with datatype {@code iri}. */
   CODED("iri", "controlled-term-field", "@id"),
   /** Length rules on a string, published with datatype {@code xsd:string}. */
   STRING("xsd:string", "text-field", "@value"),

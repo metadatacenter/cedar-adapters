@@ -1,6 +1,8 @@
 package org.metadatacenter.cadsr.ingestor.direct.mapping;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.jspecify.annotations.Nullable;
 import org.metadatacenter.constant.OntologyAndValueSetConstants;
 import org.metadatacenter.cadsr.ingestor.direct.model.CodedEntry;
@@ -56,6 +58,10 @@ public final class RuleComparator {
 
   public static Comparison compare(@Nullable JsonNode current, DomainMapping mapping) {
     List<String> details = new ArrayList<>();
+    if (mapping.hasExternalVocabulary()) {
+      return verifyProjection(current, mapping).isEmpty() ? new Comparison(Verdict.SAME, List.of())
+          : new Comparison(Verdict.UNVERIFIABLE, List.of("External branch membership requires review."));
+    }
     if (current == null || !current.isObject()) {
       details.add("The field has no value constraints today.");
       return new Comparison(Verdict.NARROWED, details);
@@ -432,7 +438,7 @@ public final class RuleComparator {
         Map<String, String> actual = new LinkedHashMap<>();
         for (JsonNode cls : stored.path("classes")) {
           String uri = cls.path("uri").asText("");
-          if (mapping.hasCodeCollisions() && actual.containsKey(uri)) {
+          if ((mapping.hasCodeCollisions() || mapping.hasExternalVocabulary()) && actual.containsKey(uri)) {
             problems.add("More than one stored label row for code " + uri + ".");
           }
           actual.put(uri, cls.path("label").asText(null));
@@ -450,7 +456,12 @@ public final class RuleComparator {
             }
           });
         }
-        for (String other : List.of("valueSets", "ontologies", "branches")) {
+        if (mapping.hasExternalVocabulary()) {
+          verifyBranches(stored, mapping, problems);
+        } else if (nonEmpty(stored, "branches")) {
+          problems.add("The field also stores branches.");
+        }
+        for (String other : List.of("valueSets", "ontologies")) {
           if (nonEmpty(stored, other)) {
             problems.add("The field also stores " + other + ".");
           }
@@ -511,6 +522,44 @@ public final class RuleComparator {
           + kind.name().toLowerCase(Locale.ROOT) + " definition does not project.");
     }
     return problems;
+  }
+
+  /** Branch order is presentation. Compare the complete pinned operands, including multiplicity. */
+  private static void verifyBranches(JsonNode stored, DomainMapping mapping, List<String> problems) {
+    List<String> expected = new ArrayList<>();
+    Map<String, String> choiceSources = new LinkedHashMap<>();
+    for (JsonNode entry : mapping.mappedRules().path("values")) {
+      if ("class".equals(entry.path("type").asText())) {
+        choiceSources.put(entry.required("termIri").asText(), entry.required("sourceAcronym").asText());
+        continue;
+      }
+      ObjectNode branch = JsonNodeFactory.instance.objectNode();
+      branch.set("uri", entry.required("termBaseIri"));
+      branch.set("name", entry.required("termBaseLabel"));
+      branch.set("source", entry.required("sourceName"));
+      branch.set("acronym", entry.required("sourceAcronym"));
+      branch.set("maxDepth", entry.required("termMaxDepth"));
+      for (String key : List.of("sourceSystem", "operator", "version")) branch.set(key, entry.required(key));
+      expected.add(Canonical.text(branch));
+    }
+    for (JsonNode choice : stored.path("classes")) {
+      if (!"Value".equals(choice.path("type").asText())
+          || !choice.path("source").asText().equals(choiceSources.get(choice.path("uri").asText()))
+          || hasAny(choice, "version", "sourceSystem", "iri")) {
+        problems.add("A listed fallback changed its type or source in " + mapping.key() + ".");
+      }
+    }
+    if (hasAny(stored, "actions", "exclusions") || stored.path("includeInactive").asBoolean()) {
+      problems.add("Additional rules change the reviewed branch membership of " + mapping.key() + ".");
+    }
+    List<String> actual = new ArrayList<>();
+    for (JsonNode branch : stored.path("branches")) {
+      if (branch instanceof ObjectNode object) actual.add(Canonical.text(object.deepCopy().without("links")));
+    }
+    if (!stored.path("branches").isArray() || stored.path("branches").size() != expected.size()
+        || !expected.stream().sorted().toList().equals(actual.stream().sorted().toList())) {
+      problems.add("The stored vocabulary branches differ from the reviewed branches of " + mapping.key() + ".");
+    }
   }
 
   private static void equalNumber(List<String> problems, String name, @Nullable BigDecimal stored,

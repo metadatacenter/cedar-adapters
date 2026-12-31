@@ -36,7 +36,7 @@ class DurationTextTest {
   @Test void durationTextIsExplicitAndScopedToTheReviewedDomain() {
     assertEquals("temporal-duration-unsupported", DomainMapperTest.map(duration()).reasonCode());
     assertFalse(TEXT.withDurationText(false).toJson().has("durationText"));
-    assertTrue(TEXT.withSeparateCodeMeanings(true).withLargeListThreshold(2).withIncludeRetiredCodes(false)
+    assertTrue(TEXT.withLargeListThreshold(2).withIncludeRetiredCodes(false)
         .withAllowWidening(true).toJson().path("durationText").asBoolean());
     for (var other : List.of(Synthetic.nonEnumerated("8800000", "1", DATATYPE),
         Synthetic.nonEnumerated("2848092", "2", DATATYPE), duration().datatype("HL7PQTIMEv3"),

@@ -66,6 +66,10 @@ public record DomainMapping(
     return source != null && source.has("codeCollisions");
   }
 
+  public boolean hasExternalVocabulary() {
+    return source != null && source.has("references");
+  }
+
   // A projected value list cannot distinguish an unambiguous code from a reused code with the same label.
   // Ignore XML ordering, but refuse to pick one record when the histories disagree for a single domain revision.
   public @Nullable String collisionDigest() {

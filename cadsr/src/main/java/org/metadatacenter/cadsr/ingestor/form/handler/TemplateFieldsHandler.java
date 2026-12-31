@@ -118,9 +118,8 @@ public class TemplateFieldsHandler implements ModelHandler {
         throw new IllegalArgumentException(problem + ". Missing answer identifier.");
       }
       String code = CodeIris.code(ImportOptions.DEFAULT_CODE_NAMESPACE, domain.getPublicID(), uri);
-      if (code == null || code.isEmpty()
-          || !uri.equals(CodeIris.iri(ImportOptions.DEFAULT_CODE_NAMESPACE, domain.getPublicID(), code))
-          || byCode.put(code, term) != null) {
+      // CodeIris verifies the complete canonical IRI. Forms identify answers only by submitted code.
+      if (code == null || byCode.put(code, term) != null) {
         throw new IllegalArgumentException(problem + ". Unknown or ambiguous answer identifier.");
       }
     }

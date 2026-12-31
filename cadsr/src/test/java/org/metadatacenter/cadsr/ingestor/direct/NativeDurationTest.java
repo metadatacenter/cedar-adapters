@@ -32,10 +32,11 @@ class NativeDurationTest {
     assertThrows(IllegalArgumentException.class, () -> NATIVE.withDurationText(true));
     assertFalse(NATIVE.withDuration(false).toJson().has("duration"));
     var mapper = new DomainMapper(NATIVE.withIncludeRetiredCodes(false).withLargeListThreshold(2)
-        .withAllowWidening(true).withSeparateCodeMeanings(true));
+        .withAllowWidening(true));
     assertEquals(ConstraintKind.DURATION, mapper.map(DomainMapperTest.domain(duration())).kind());
-    for (var other : List.of(Synthetic.nonEnumerated("2719039", "1", "TIME").unit("min").lengths(null, "8"),
-        Synthetic.nonEnumerated("2848092", "2", TYPE), Synthetic.nonEnumerated("8800000", "1", TYPE),
+    assertEquals(ConstraintKind.NUMERIC, mapper.map(DomainMapperTest.domain(
+        Synthetic.nonEnumerated("2719039", "1", "TIME").unit("min").lengths(null, "8"))).kind());
+    for (var other : List.of(Synthetic.nonEnumerated("2848092", "2", TYPE), Synthetic.nonEnumerated("8800000", "1", TYPE),
         duration().datatype("HL7PQTIMEv3"), duration().unit("days"), duration().displayFormat("hh:mm"),
         duration().pv("A", "One", "123"), duration().range("0", null), duration().range(null, "23"),
         duration().decimals("1"), duration().lengths("1", null), duration().lengths(null, "10"))) {

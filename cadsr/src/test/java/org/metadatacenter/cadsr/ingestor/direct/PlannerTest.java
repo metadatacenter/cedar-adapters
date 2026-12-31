@@ -11,6 +11,8 @@ import org.metadatacenter.cadsr.ingestor.direct.plan.Planner;
 import org.metadatacenter.cadsr.ingestor.direct.source.CadsrXmlReader;
 import org.metadatacenter.cadsr.ingestor.direct.state.Ledger;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -89,6 +91,59 @@ class PlannerTest {
     ImportPlan plan = plan(Synthetic.export(draft));
     assertEquals("unsupported-workflow-status", field(plan, "7700004").reasonCode);
     assertEquals(FieldAction.UNCONVERTED, field(plan, "7700004").action);
+    assertEquals(0, plan.domains.size());
+    assertEquals(0, plan.pendingWrites());
+  }
+
+  @Test
+  void checkBothWorkflowStatusesBeforePublishingOrSharingADefinition() {
+    for (String status : List.of("DRAFT NEW", "DRAFT MOD", "RETIRED ARCHIVED", "RELEASED-NON-CMPLNT", "released", "")) {
+      String held = b().replace("<WorkflowStatus>RELEASED", "<WorkflowStatus>" + status);
+      ImportPlan excluded = plan(Synthetic.export(held));
+      assertEquals("unsupported-domain-workflow-status", field(excluded, "7700002").reasonCode);
+      assertEquals(0, excluded.domains.size());
+      assertEquals(0, excluded.pendingWrites());
+
+      ImportPlan shared = plan(Synthetic.export(held, a()));
+      assertEquals(List.of("7700001v1"), shared.domains.get(0).usedBy);
+      assertEquals(FieldAction.CREATE_BOUND, field(shared, "7700001").action);
+      assertEquals(FieldAction.UNCONVERTED, field(shared, "7700002").action);
+      assertEquals(2, shared.pendingWrites());
+      assertEquals(0, plan(Synthetic.export(b(), held)).pendingWrites(), "Conflicting duplicate CDE");
+    }
+    assertEquals(0, plan(Synthetic.export(a().replace("<WorkflowStatus>RELEASED</WorkflowStatus>", ""))).pendingWrites());
+  }
+
+  @Test
+  void ineligibleUsersDoNotStartASeriesOrChangeReleasedRules() {
+    String retired = a().replace("<WORKFLOWSTATUS>RELEASED", "<WORKFLOWSTATUS>RETIRED ARCHIVED");
+    String current = Synthetic.cde("7700002", "1").domain(ApplierTest.smoking("2")).xml();
+    String draft = Synthetic.cde("7700003", "1").status("DRAFT NEW")
+        .domain(ApplierTest.smoking("2").pv("09", "Refused", "6510009")).xml();
+    ImportPlan p = plan(Synthetic.export(retired, current, draft));
+    assertEquals(1, p.domains.size());
+    assertEquals(List.of("7700002v1"), p.domains.get(0).usedBy);
+    assertEquals("1.0.0", p.domains.get(0).newVersion);
+    assertEquals(ImportPlan.DomainAction.CREATE, p.domains.get(0).action);
+    assertEquals(2, p.pendingWrites());
+  }
+
+  @Test
+  void aWithdrawnDomainDoesNotRetireOrRebindExistingFields() throws Exception {
+    var cedar = ApplierTest.cedar();
+    var ledger = Ledger.inMemory();
+    var first = ApplierTest.plan(cedar, ledger, Synthetic.export(a()));
+    assertEquals(0, ApplierTest.apply(cedar, ledger, first).failures());
+    var saved = ApplierTest.fieldFor(cedar, "7700001", "1.0.0").deepCopy();
+    String withdrawn = a().replace("<WorkflowStatus>RELEASED", "<WorkflowStatus>RETIRED ARCHIVED");
+    var next = ApplierTest.plan(cedar, ledger, Synthetic.export(withdrawn));
+    assertEquals(FieldAction.RETAIN, field(next, "7700001").action);
+    assertEquals("unsupported-domain-workflow-status", field(next, "7700001").reasonCode);
+    assertEquals(0, next.retirementCandidates.size());
+    assertEquals(0, next.pendingWrites());
+    assertEquals(0, ApplierTest.apply(cedar, ledger, next).writes());
+    assertEquals(saved, ApplierTest.fieldFor(cedar, "7700001", "1.0.0"));
+    assertEquals(1, cedar.constraintCount());
   }
 
   @Test

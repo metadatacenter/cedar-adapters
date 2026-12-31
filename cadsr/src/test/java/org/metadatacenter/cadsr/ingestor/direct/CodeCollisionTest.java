@@ -45,32 +45,24 @@ class CodeCollisionTest {
     assertNull(m.rules());
   }
 
-  private static DomainMapping separate(Synthetic.Domain input) {
-    var options = ImportOptions.defaults().withSeparateCodeMeanings(true)
-        .withAllowWidening(false).withIncludeRetiredCodes(false).withLargeListThreshold(100);
-    assertTrue(options.toJson().path("separateCodeMeanings").asBoolean());
-    assertFalse(ImportOptions.defaults().toJson().has("separateCodeMeanings"));
-    return new DomainMapper(options).map(domain(input));
-  }
-
   @Test void conflictingMeaningsStayDistinctAndOrdinaryIdentitiesStayStable() {
-    var m = separate(start().pv("01", "Difficult", "312").pv("01", "Unable", "311").pv("1", "One", "313"));
+    var m = map(start().pv("01", "Difficult", "312").pv("01", "Unable", "311").pv("1", "One", "313"));
     assertEquals(List.of("01", "01", "1"), codes(m));
     String namespace = ImportOptions.DEFAULT_CODE_NAMESPACE;
     var first = m.entries().get(0);
-    assertEquals(namespace + VD + "/meanings/311/versions/1/codes/01", first.iri());
+    assertEquals(namespace + VD + "/meanings/311/code=01", first.iri());
     assertEquals("Unable", first.label());
     assertEquals("Description of Unable", first.meaningDescription());
     assertEquals(List.of("C9311"), first.concepts());
     assertEquals("Difficult", m.entries().get(1).label());
     assertNotEquals(first.iri(), m.entries().get(1).iri());
-    assertEquals(CodeIris.iri(namespace, VD, "1"), m.entries().get(2).iri());
+    assertEquals(CodeIris.iri(namespace, VD, "313", "1"), m.entries().get(2).iri());
     for (var answer : m.entries().subList(0, 2)) {
       assertTrue(answer.legacyValueIds().isEmpty());
       assertEquals("01", CodeIris.code(namespace, VD, answer.iri()));
     }
     assertEquals("separate-meanings", source(m).at("/codeCollisions/0/projection").asText());
-    var reverse = separate(start().pv("01", "Unable", "311").pv("01", "Difficult", "312").pv("1", "One", "313"));
+    var reverse = map(start().pv("01", "Unable", "311").pv("01", "Difficult", "312").pv("1", "One", "313"));
     assertEquals(m.ruleDigest(), reverse.ruleDigest());
     var legacy = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
     var list = legacy.putArray("classes");
@@ -80,33 +72,53 @@ class CodeCollisionTest {
   }
 
   @Test void distinguishIdenticalDisplaysAndPreserveOriginalEvidence() {
-    var m = separate(start().pv("Y", "YES", "311", "1", null, null)
-        .pv("Y", "Yes", "311", "2", "C11", null));
+    var m = map(start().pv("Y", "YES", "311", "1", null, null)
+        .pv("Y", "Yes", "312", "2", "C11", null));
     assertEquals("YES [caDSR VM 311 v1]", m.entries().get(0).label());
-    assertEquals("Yes [caDSR VM 311 v2]", m.entries().get(1).label());
+    assertEquals("Yes [caDSR VM 312 v2]", m.entries().get(1).label());
     assertEquals("Yes", source(m).at("/codeCollisions/0/rows/1/label").asText());
     assertNotEquals(m.entries().get(0).iri(), m.entries().get(1).iri());
-    var agreed = start().pv("Y", "Yes", "311", "1", "C11", null).pv("Y", "Yes", "312", "1", "C11", null);
-    assertEquals(map(agreed).entries(), separate(agreed).entries());
-    var old = retired("2021-01-01").pv("01", "Current", "312");
-    assertEquals(map(old).entries(), separate(old).entries());
+    blocked("repeated-meaning-id", map(start().pv("Y", "YES", "311", "1", null, null)
+        .pv("Y", "Yes", "311", "2", "C11", null)));
+  }
+
+  @Test void groupWithinACodeAndUseTheLowestNumericIdRegardlessOfSourceOrder() {
+    var forward = map(start().pv("Y", "YES", "100", "1", "C11", null)
+        .pv("Y", "Yes", "9", "2", "C11", null).pv("Y", "Other", "11"));
+    var reverse = map(start().pv("Y", "Other", "11").pv("Y", "Yes", "9", "2", "C11", null)
+        .pv("Y", "YES", "100", "1", "C11", null));
+    assertEquals(forward.ruleDigest(), reverse.ruleDigest());
+    assertEquals(2, forward.entries().size());
+    assertTrue(forward.entries().get(0).iri().endsWith("/meanings/11/code=Y"));
+    assertTrue(forward.entries().get(1).iri().endsWith("/meanings/9/code=Y"));
+    assertEquals(3, source(forward).at("/codeCollisions/0/rows").size());
+    assertEquals("9", source(forward).at("/codeCollisions/0/choices/1/representativeId").asText());
+    assertEquals("100", source(forward).at("/codeCollisions/0/choices/1/meaningIds/1").asText());
+    assertNull(forward.entries().get(1).meaningDescription());
+  }
+
+  @Test void changingTheMeaningVersionAloneDoesNotChangeTheIri() {
+    var one = map(start().pv("Y", "Yes", "311", "1", "C11", null)).entries().get(0);
+    var two = map(start().pv("Y", "Yes", "311", "2", "C11", null)).entries().get(0);
+    assertEquals(one.iri(), two.iri());
+    assertEquals("2", two.valueMeaningVersion());
   }
 
   @Test void declineUnidentifiedMalformedRetiredOrDuplicatedCandidates() {
-    blocked("missing-meaning-identity", separate(start().pv("01", "One", "311").pv("01", "Two", null, "2", null, null)));
-    blocked("missing-current-label", separate(start().pv("01", "One", "311").pv("01", null, "312")));
-    blocked("invalid-dates", separate(retired("oops").pv("01", "One", "311").pv("01", "Two", "312")));
-    blocked("different-current-labels", separate(retired("2022-01-01").pv("01", "Two", "312").pv("01", "Three", "313")));
-    blocked("different-current-labels", separate(start().pv("01", "One", "311").pv("01", "Two", "312")
+    blocked("missing-meaning-identity", map(start().pv("01", "One", "311").pv("01", "Two", null, "2", null, null)));
+    blocked("missing-current-label", map(start().pv("01", "One", "311").pv("01", null, "312")));
+    blocked("invalid-dates", map(retired("oops").pv("01", "One", "311").pv("01", "Two", "312")));
+    blocked("different-current-labels", map(retired("2022-01-01").pv("01", "Two", "312").pv("01", "Three", "313")));
+    blocked("repeated-meaning-id", map(start().pv("01", "One", "311").pv("01", "Two", "312")
         .pv("01", "Three", "312").pv("02", "Ordinary", "313")));
   }
 
   @Test void decodeOnlyCanonicalAnswerIdentities() {
     String ns = "https://example.org/choices";
-    String iri = CodeIris.meaningIri(ns, VD, "31/1", "1.0", " 01/%");
+    String iri = CodeIris.iri(ns, VD, "311", " 01/%");
     assertEquals(" 01/%", CodeIris.code(ns, VD, iri));
-    for (String malformed : List.of(iri + "/extra", iri + "%xx", iri.replace("31%2F1", ""),
-        iri.replace("versions", "version"), iri.replace("1.0", ""), iri.replace("%20", " "))) {
+    for (String malformed : List.of(iri + "/extra", iri + "%xx", iri.replace("/311/", "//"),
+        iri.replace("code=", "codes/"), iri.replace("/311/", "/abc/"), iri.replace("%20", " "))) {
       assertNull(CodeIris.code(ns, VD, malformed));
     }
   }
@@ -135,12 +147,14 @@ class CodeCollisionTest {
     }
   }
 
-  @Test void sharedDisplayHasNoPrivilegedSourceMeaning() {
+  @Test void sharedDisplayUsesRepresentativeIdAndKeepsBothDefinitionsInEvidence() {
     var m = map(start().pv("Yes", "YES", "311", "1", "C11", null).pv("Yes", "Yes", "312", "1", "C11", null));
     var answer = m.entries().get(0);
     assertEquals("Yes", answer.label());
-    assertNull(answer.valueMeaningId());
-    assertNull(answer.valueMeaningVersion());
+    assertEquals("311", answer.valueMeaningId());
+    assertEquals("1", answer.valueMeaningVersion());
+    assertTrue(answer.iri().endsWith("/meanings/311/code=Yes"));
+    assertEquals(2, source(m).at("/codeCollisions/0/rows").size());
     assertNull(answer.meaningDescription());
     assertTrue(answer.legacyValueIds().isEmpty());
     assertEquals("shared-display", source(m).at("/codeCollisions/0/decision").asText());
@@ -158,24 +172,30 @@ class CodeCollisionTest {
     blocked("missing-current-label", map(retired("2021-01-01").pv("01", null, "312")));
   }
 
+  private static void distinct(DomainMapping mapping) {
+    assertEquals(2, mapping.entries().size());
+    assertNotEquals(mapping.entries().get(0).iri(), mapping.entries().get(1).iri());
+    assertNotEquals(mapping.entries().get(0).label(), mapping.entries().get(1).label());
+  }
+
   @Test void equalLabelsAloneAndPartialMappingsNeverJustifyCombiningMeanings() {
-    String denied = "different-or-missing-concepts";
-    blocked(denied, map(start().pv("Y", "Yes", "311").pv("Y", "Yes", "312")));
+
+    distinct(map(start().pv("Y", "Yes", "311").pv("Y", "Yes", "312")));
     for (@Nullable String concept : new @Nullable String[]{null, "C11,C12", "C11:", "C11,C12,"}) {
-      blocked(denied, map(start().pv("Y", "Yes", "311", "1", concept, null)
+      distinct(map(start().pv("Y", "Yes", "311", "1", concept, null)
           .pv("Y", "Yes", "312", "1", concept, null)));
     }
     var same = start().pv("Y", "Yes", "311", "1", "C11", null).pv("Y", "Yes", "312", "1", "C11", null);
     String xml = Synthetic.cde("7110011", "1").domain(same).xml();
-    blocked(denied, fromXml(xml.replaceFirst("NCI Thesaurus", "Other")));
-    blocked(denied, fromXml(xml.replaceFirst("<VMPUBLICID>",
+    distinct(fromXml(xml.replaceFirst("NCI Thesaurus", "Other")));
+    distinct(fromXml(xml.replaceFirst("<VMPUBLICID>",
         "<MEANINGCONCEPTDISPLAYORDER>1</MEANINGCONCEPTDISPLAYORDER><VMPUBLICID>")));
   }
 
   @Test void oneUnresolvedGroupBlocksEveryMemberAndStillReportsTheOtherGroups() {
-    var m = map(start().pv("1", "Unable", "311").pv("1", "Difficult", "312")
+    var m = map(start().pv("1", "Unable", "311").pv("1", "Difficult", null, "1", null, null)
         .pv("2", "Old", "313", "1", "C13", "2022-01-01").pv("2", "New", "314").pv("3", "Ordinary", "315"));
-    blocked("different-current-labels", m);
+    blocked("missing-meaning-identity", m);
     assertEquals("sole-current", source(m).at("/codeCollisions/1/decision").asText());
   }
 
@@ -200,11 +220,11 @@ class CodeCollisionTest {
         .pv("A", "Result", "12", "1", "C11,C12", null)).xml()
         .replace("NCI Thesaurus", "NCI Thesaurus, NCI Thesaurus");
     for (String positions : List.of("", "0", "0,0", "1,2", "0,foo")) {
-      blocked("different-or-missing-concepts", fromXml(withOrder(xml, positions)));
+      distinct(fromXml(withOrder(xml, positions)));
     }
-    assertTrue(fromXml(withOrder(xml, "0, 1")).isMapped());
-    assertTrue(fromXml(withOrder(xml, "1, 0")).isMapped());
-    blocked("different-or-missing-concepts", fromXml(withOrder(xml, "0, 1").replaceFirst("0, 1", "1, 0")));
+    assertEquals(1, fromXml(withOrder(xml, "0, 1")).entries().size());
+    assertEquals(1, fromXml(withOrder(xml, "1, 0")).entries().size());
+    distinct(fromXml(withOrder(xml, "0, 1").replaceFirst("0, 1", "1, 0")));
   }
 
   private static String withOrder(String xml, String order) {

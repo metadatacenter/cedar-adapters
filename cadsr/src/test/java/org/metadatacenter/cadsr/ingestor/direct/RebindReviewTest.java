@@ -109,15 +109,23 @@ class RebindReviewTest {
   }
 
   @Test void aRelabeledDomainVersionDoesNotRebindTheFieldOfTheEarlierOne() throws Exception {
+    assertEarlierFieldUnchanged("6510002", "SAME", "rebind-review-required");
+  }
+
+  @Test void aNewMeaningIdIsAnIdentityChangeAndDoesNotRebindTheEarlierField() throws Exception {
+    assertEarlierFieldUnchanged("6510009", "CHANGED", "would-widen-existing-field");
+  }
+
+  private void assertEarlierFieldUnchanged(String meaningId, String comparison, String reason) throws Exception {
     FakeCedar cedar = cedar();
     Ledger ledger = Ledger.inMemory();
     assertEquals(0, apply(cedar, ledger, plan(cedar, ledger, export(smoking("1")))).failures());
     ObjectNode before = fieldFor(cedar, PUBLISHED, "1.0.0").deepCopy();
     var relabeled = Synthetic.enumerated("8500001", "2").name("Smoking status").pv("01", "Never smoker", "6510001")
-        .pv("02", "Quit within a year", "6510009").pv("03", "Current smoker", "6510003");
+        .pv("02", "Quit within a year", meaningId).pv("03", "Current smoker", "6510003");
     ImportPlan plan = plan(cedar, ledger, export(relabeled));
-    assertEquals("SAME", field(plan, PUBLISHED, "1").comparison, "The identifiers alone do not reveal the change");
-    assertEquals("rebind-review-required", field(plan, PUBLISHED, "1").reasonCode);
+    assertEquals(comparison, field(plan, PUBLISHED, "1").comparison);
+    assertEquals(reason, field(plan, PUBLISHED, "1").reasonCode);
     assertEquals(0, apply(cedar, ledger, plan).failures());
     assertEquals(2, cedar.fieldCount());
     assertEquals(before, fieldFor(cedar, PUBLISHED, "1.0.0"));

@@ -27,7 +27,7 @@ class CatalogExampleTest {
     var source = CadsrXmlReader.read(List.of(file));
     var plan = new Planner(ImportOptions.defaults()).plan(source, Inventory.offline(), Ledger.inMemory());
     assertEquals(5, plan.fields.size());
-    assertEquals(2, plan.statistics.at("/domainKinds/CODED").asInt());
+    assertEquals(1, plan.statistics.at("/domainKinds/CODED").asInt());
     assertEquals(3, plan.statistics.at("/domainKinds/NUMERIC").asInt());
     assertEquals(4, plan.statistics.at("/fieldActions/CREATE_BOUND").asInt());
     assertEquals(1, plan.statistics.at("/fieldActions/UNCONVERTED").asInt());
@@ -42,10 +42,11 @@ class CatalogExampleTest {
     var planner = new Planner(ImportOptions.defaults());
     var plan = planner.plan(source, Inventory.load(client, ApplierTest.CONSTRAINTS, ApplierTest.FIELDS, ledger), ledger);
     assertEquals(29, plan.fields.size());
-    assertEquals(25, plan.domains.size());
+    assertEquals(23, plan.domains.size());
     assertEquals(23, plan.statistics.at("/fieldActions/CREATE_BOUND").asInt());
     // DATE, TIME, DATE/TIME and DATETIME bind. A java.util.Date domain is ambiguous and stays unconverted.
-    assertEquals(5, plan.statistics.at("/domainKinds/TEMPORAL").asInt());
+    assertEquals(4, plan.statistics.at("/domainKinds/TEMPORAL").asInt());
+    assertEquals("unsupported-workflow-status", field(plan, "2953241", "2").reasonCode);
     assertTrue(plan.statistics.at("/findingsByCode/ERROR domain-not-published:temporal-binding-unsupported")
         .isMissingNode());
     assertEquals(1, plan.statistics.at("/findingsByCode/ERROR domain-not-published:temporal-datatype-ambiguous").asInt());
@@ -55,12 +56,12 @@ class CatalogExampleTest {
 
     var result = ApplierTest.apply(client, ledger, plan);
     assertEquals(0, result.failures(), result.report().toPrettyString());
-    assertEquals(22, client.constraintCount());
+    assertEquals(20, client.constraintCount());
     assertEquals(23, client.fieldCount());
-    // A domain is independent of the workflow status of the CDE that supplied it.
+    // No definitions should be created just for ineligible CDEs.
     var used = new HashSet<String>();
     client.fields().values().forEach(f -> used.add(f.at("/_valueConstraintRef/id").asText()));
-    assertEquals(20, used.size());
+    assertEquals(client.constraintCount(), used.size());
     var time = ApplierTest.fieldFor(client, "3631725", "1.0.0");
     assertEquals("xsd:time", time.at("/_valueConstraints/temporalType").asText());
     assertEquals("minute", time.at("/_ui/temporalGranularity").asText());
