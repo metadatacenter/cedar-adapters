@@ -12,7 +12,8 @@
   <name>CEDAR Offline Domain Adapters</name>
   <description>
     Standalone offline adapters translating external domain standards (HL7 FHIR, EPA CompTox,
-    NCI caDSR) into standards-agnostic CEDAR artifacts and CEDAR-VOCAB-JSON v1 files.
+    NCI caDSR) into standards-agnostic CEDAR artifacts and CEDAR-VOCAB-JSON v1 files, and CEDAR
+    templates into Unified Biomedical Knowledge Graph (UBKG) files.
   </description>
   <url>https://github.com/metadatacenter/cedar-adapters</url>
 
@@ -35,6 +36,7 @@
     <module>fhir</module>
     <module>comptox</module>
     <module>cadsr</module>
+    <module>ubkg</module>
   </modules>
 
   <properties>

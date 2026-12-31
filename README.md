@@ -2,7 +2,8 @@
 
 Standalone, offline-only umbrella repository hosting domain-specific adapters that translate external
 standards (HL7 FHIR, EPA CompTox, NCI caDSR) into standards-agnostic CEDAR artifacts and
-**`CEDAR-VOCAB-JSON` v1** vocabulary files.
+**`CEDAR-VOCAB-JSON` v1** vocabulary files. It also exports CEDAR templates to the Unified Biomedical
+Knowledge Graph (UBKG).
 
 CEDAR core (`cedar-terminology-server`, `cedar-artifact-library`, `cedar-model-typescript-library`,
 and the CEDAR UIs) has **zero compile-time or runtime dependency** on this repository.
@@ -18,6 +19,7 @@ EPA SRS / CompTox API        ──▶  comptox/(cedar-adapters-comptox) ──�
 
 HL7 FHIR R4/R5 ValueSets     ◀─▶  fhir/ (Java + fhir/ts/)          ◀─▶   CEDAR ValueConstraintArtifact (model 1.7.0)
 NCI caDSR CDEs & Forms       ──▶  cadsr/  (cedar-adapters-cadsr)   ──▶   CEDAR Templates / Fields / Categories
+UBKG node and edge files     ◀──  ubkg/   (cedar-adapters-ubkg)    ◀──   CEDAR Templates
 ```
 
 ## Modules
@@ -28,6 +30,7 @@ NCI caDSR CDEs & Forms       ──▶  cadsr/  (cedar-adapters-cadsr)   ──�
 | [`fhir/`](fhir/) | `org.metadatacenter:cedar-adapters-fhir` | Bidirectional FHIR R4/R5 ValueSet ↔ CEDAR Value Constraint exchange (Java), FHIR CodeSystem / `.tgz` package → `CEDAR-VOCAB-JSON` v1 converter, versioned `registry.json`, shared golden corpus under [`fhir/contracts/`](fhir/contracts/), and TypeScript exchange package under [`fhir/ts/`](fhir/ts/). |
 | [`comptox/`](comptox/) | `org.metadatacenter:cedar-adapters-comptox` | Offline EPA SRS &amp; CompTox CTX API v1.2.0 fetcher/archiver for audited EPA PFAS lists (`EPA-PFAS`, `EPAPFASCAT`, `PFASTRIV2`, `PFOAPFOSCERCLAV1`, `PFASDEV5`) and Exposure/Bioactivity vocabularies (`CPDAT-PUC`, `CPDAT-LPT`, `MMDB-MEDIA`, `CPDAT-FUNC-USE`, `TOXCAST-ASSAYS`), copyright/licensing guardrails, default-`drop` Beilstein synonym filter, and converter to `CEDAR-VOCAB-JSON` v1 (`membership` and `subsumption`). |
 | [`cadsr/`](cadsr/) | `org.metadatacenter:cedar-adapters-cadsr` | NCI caDSR CDE, Form, and Category translation and import tools. |
+| [`ubkg/`](ubkg/) | `org.metadatacenter:cedar-adapters-ubkg` | CEDAR template → UBKG node and edge file converter. |
 
 ## Neutral Terminology Ingest Format (`CEDAR-VOCAB-JSON` v1)
 
@@ -96,3 +99,12 @@ Conversion defaults to `--beilstein drop` (pass `--beilstein keep` to opt in). S
 
 See [`cadsr/README.md`](cadsr/README.md) for `cedar-cadsr-updater`, `cedar-cadsr-direct-import`,
 and `cedar-cadsr-form-translate` execution examples.
+
+### CEDAR Templates → UBKG
+
+```bash
+./mvnw -pl ubkg compile exec:java@templates2ubkg \
+  -Dexec.args="-d /path/to/templates -un nodes.tsv -ue edges.tsv"
+```
+
+See [`ubkg/README.md`](ubkg/README.md) for the contents of the two files and the other ways to select templates.
