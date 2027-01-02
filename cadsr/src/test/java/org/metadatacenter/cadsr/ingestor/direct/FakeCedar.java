@@ -234,7 +234,11 @@ final class FakeCedar implements CedarClient {
       throw refuse("POST", 400, "unsupported datatype " + datatype);
     }
     if (TEMPORAL.contains(datatype) && rules.size() != 1) {
-      String precision = rules.path("granularity").asText();
+      String rawPrecision = rules.path("granularity").asText();
+      String precision = "fractional-second".equals(rawPrecision) ? TemporalFields.DECIMAL_SECOND : rawPrecision;
+      if ("fractional-second".equals(rawPrecision)) {
+        rules.put("granularity", precision);
+      }
       boolean clock = !"xsd:date".equals(datatype) && !"day".equals(precision);
       if (!TemporalFields.allowsGranularity(datatype, precision)
           || rules.size() != (clock ? 3 : 2) || clock != rules.path("timezoneEnabled").isBoolean()) {
@@ -322,7 +326,10 @@ final class FakeCedar implements CedarClient {
     body.put("schema:schemaVersion", "1.6.0");
     ObjectNode ui = body.putObject("_ui").put("inputType", INPUT_TYPES.get(type));
     if ("temporal-field".equals(type)) {
-      copy(input, "granularity", ui, "temporalGranularity");
+      if (input.has("granularity")) {
+        String rawPrecision = input.path("granularity").asText();
+        ui.put("temporalGranularity", "fractional-second".equals(rawPrecision) ? TemporalFields.DECIMAL_SECOND : rawPrecision);
+      }
       if (input.has("inputTimeFormat")) ui.set("inputTimeFormat", input.get("inputTimeFormat"));
       if (input.has("timezoneEnabled")) ui.set("timezoneEnabled", input.get("timezoneEnabled"));
     }

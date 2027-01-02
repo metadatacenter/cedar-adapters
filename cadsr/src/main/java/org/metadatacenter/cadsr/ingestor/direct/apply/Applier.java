@@ -291,6 +291,9 @@ public final class Applier {
     // The plan, ledger and JSON revisions retain explicit class/value operands.
     // Project only the create request into the authoring grammar.
     yaml.setAll(mapping.mappedRules().deepCopy());
+    if (yaml.path("granularity").isTextual()) {
+      yaml.put("granularity", yamlGranularity(yaml.path("granularity").asText()));
+    }
     if ("iri".equals(yaml.path("datatype").asText())) {
       for (JsonNode node : yaml.path("values")) {
         if (node instanceof ObjectNode branch && "branch".equals(branch.path("type").asText())) {
@@ -456,7 +459,7 @@ public final class Applier {
     // Only legacy definitions leave precision and zone settings on the field.
     if (field.fieldUi != null) {
       if (field.fieldUi.has(TemporalFields.UI_GRANULARITY)) {
-        yaml.set("granularity", field.fieldUi.required(TemporalFields.UI_GRANULARITY));
+        yaml.put("granularity", yamlGranularity(field.fieldUi.required(TemporalFields.UI_GRANULARITY).asText()));
       }
       if (field.fieldUi.has(TemporalFields.UI_TIME_FORMAT)) {
         yaml.set("inputTimeFormat", field.fieldUi.required(TemporalFields.UI_TIME_FORMAT));
@@ -485,8 +488,12 @@ public final class Applier {
     return result;
   }
 
+  private static String yamlGranularity(String granularity) {
+    return TemporalFields.DECIMAL_SECOND.equals(granularity) ? "fractional-second" : granularity;
+  }
+
   /**
-   * Writes the CDE metadata the minimal YAML create cannot carry: the CDE public ID as {@code schema:identifier},
+   * Completes the CDE metadata after create: the CDE public ID as {@code schema:identifier},
    * which later runs use to find the field, and the question texts as preferred and alternate labels.
    */
   private Versioned completeMetadata(FieldPlan field, String id, Versioned current) throws CedarCallException {
