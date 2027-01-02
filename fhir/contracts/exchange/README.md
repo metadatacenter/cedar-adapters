@@ -1,7 +1,7 @@
 # FHIR R4/R5 ValueSet Exchange Contract
 
-Cross-language test vectors consumed by both `cedar-artifact-library` (Java) and
-`cedar-model-typescript-library` (TypeScript) to guarantee symmetric FHIR R4 (`4.0.1`)
+Cross-language test vectors consumed by both `cedar-adapters-fhir` (Java, `fhir/`) and
+`@org.metadatacenter/cedar-adapters-fhir` (TypeScript, `fhir/ts/`) to guarantee symmetric FHIR R4 (`4.0.1`)
 and R5 (`5.0.0`) ValueSet import, export, fidelity classification, and pin-precision
 reporting.
 
@@ -17,18 +17,15 @@ reporting.
 
 ## Keeping both suites in sync
 
-Java reads this directory from the `cedar-test-artifacts` checkout beside
-`cedar-artifact-library`. The TypeScript suite reads the copy under its own
-`cedar-test-artifacts/` and compares it with the sibling checkout when present.
-Both suites require the case IDs and SHA-256 digests in [manifest.json](manifest.json).
-The hashes cover the exact UTF-8 bytes of both input files, including line endings.
+Both the Java suite (`fhir/`) and the TypeScript suite (`fhir/ts/`) read this directory directly
+at `fhir/contracts/exchange` inside `cedar-adapters`. Both suites require the case IDs and SHA-256
+digests in [manifest.json](manifest.json). The hashes cover the exact UTF-8 bytes of both input
+files, including line endings.
 
-1. Edit the shared corpus first. Review the case IDs and expected results, then update
-   `caseIds` in the manifest for intentional additions. Preserve the existing cases.
+1. Edit `cases.json` or `resolver-fixtures.json` here. Review the case IDs and expected results,
+   then update `caseIds` in `manifest.json` for intentional additions. Preserve the existing cases.
 2. Run `shasum -a 256 cases.json resolver-fixtures.json` in this directory and update
-   the corresponding digests. Check the diff before copying the reviewed files.
-3. Copy the exchange directory into the TypeScript checkout at the same relative
-   path under `cedar-test-artifacts/`. Run both suites from their library roots
-   with the shared checkout alongside them.
-   - Java 21 — `./mvnw -Dtest=FhirValueSetExchangeTest test`
-   - TypeScript — `npm test -- --runInBand FhirValueSetExchange`
+   the corresponding digests in `manifest.json`.
+3. Run both suites from `cedar-adapters`:
+   - Java 21 — `./mvnw -pl fhir -Dtest=FhirValueSetExchangeTest test`
+   - TypeScript (Node 22) — `cd fhir/ts && npm test -- --runInBand FhirValueSetExchange`

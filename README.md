@@ -1,5 +1,7 @@
 # CEDAR Offline Domain Adapters (`cedar-adapters`)
 
+[![CI](https://github.com/metadatacenter/cedar-adapters/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/metadatacenter/cedar-adapters/actions/workflows/ci.yml)
+
 Standalone, offline-only umbrella repository hosting domain-specific adapters that translate external
 standards (HL7 FHIR, EPA CompTox, NCI caDSR) into standards-agnostic CEDAR artifacts and
 **`CEDAR-VOCAB-JSON` v1** vocabulary files. It also exports CEDAR templates to the Unified Biomedical
